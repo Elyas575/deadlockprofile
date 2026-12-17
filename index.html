@@ -4,8 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e13">
-  <title>Deadlock Profile — Player Stats, Match History & Builds</title>
-  <meta name="description" content="Deadlock player stats, match history, live matches, rankings and hero builds. Search players by Steam name or ID.">
+  <title>Deadlock Profile | Player Stats, Builds & Leaderboards</title>
+  <meta name="description" content="Explore Deadlock player stats, match history, hero performance, live matches, ranked leaderboards and popular builds.">
+  <link rel="canonical" href="https://deadlockprofile.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Deadlock Profile">
+  <meta property="og:title" content="Deadlock Profile | Player Stats, Builds & Leaderboards">
+  <meta property="og:description" content="Explore Deadlock player stats, match history, hero performance, live matches, ranked leaderboards and popular builds.">
+  <meta property="og:url" content="https://deadlockprofile.com/">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Deadlock Profile","url":"https://deadlockprofile.com/","description":"Explore Deadlock player stats, match history, hero performance, live matches, ranked leaderboards and popular builds."}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,16 +24,16 @@
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
   <div class="snowfall" aria-hidden="true"></div>
   <header class="topbar">
-    <a class="brand" href="#" data-view="home" aria-label="Deadlock Profile home">
+    <a class="brand" href="/" data-view="home" aria-label="Deadlock Profile home">
       <span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span>
     </a>
     <nav class="main-nav" aria-label="Main navigation">
-      <button class="nav-link active" data-view="home">Overview</button>
-      <button class="nav-link" data-view="heroes">Heroes</button>
-      <button class="nav-link" data-view="builds">Top Builds</button>
-      <button class="nav-link" data-view="matches">Live Matches</button>
-      <button class="nav-link" data-view="leaderboards">Leaderboards</button>
-      <button class="nav-link" data-view="statistics">Statistics</button>
+      <a class="nav-link active" href="/" data-view="home">Overview</a>
+      <a class="nav-link" href="/Heroes" data-view="heroes">Heroes</a>
+      <a class="nav-link" href="/Top-Builds" data-view="builds">Top Builds</a>
+      <a class="nav-link" href="/Live-Matches" data-view="matches">Live Matches</a>
+      <a class="nav-link" href="/Leaderboards" data-view="leaderboards">Leaderboards</a>
+      <a class="nav-link" href="/Statistics" data-view="statistics">Statistics</a>
     </nav>
     <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
   </header>
@@ -42,7 +50,7 @@
           <button type="submit">SEARCH <span> </span></button>
         </form>
         <div class="search-hint">Search by Steam name, 32-bit account ID, SteamID64, or Steam profile URL.</div>
-        <div class="quick-links"><span>EXPLORE</span><button data-view="matches">Live matches</button><i></i><button data-view="builds">Top builds</button><i></i><button data-view="leaderboards">Top players</button><i></i><button data-view="heroes">Hero stats</button><i></i><button data-view="statistics">Rank distribution</button></div>
+        <div class="quick-links"><span>EXPLORE</span><a href="/Live-Matches" data-view="matches">Live matches</a><i></i><a href="/Top-Builds" data-view="builds">Top builds</a><i></i><a href="/Leaderboards" data-view="leaderboards">Top players</a><i></i><a href="/Heroes" data-view="heroes">Hero stats</a><i></i><a href="/Statistics" data-view="statistics">Rank distribution</a></div>
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="art-ring ring-one"></div><div class="art-ring ring-two"></div>
@@ -62,7 +70,7 @@
     </section>
 
     <section class="content-section hidden" id="playerSection">
-      <div class="section-heading"><div><div class="eyebrow">PLAYER LOOKUP</div><h2>PLAYER <span>PROFILE</span></h2></div><span class="section-index">01 / SEARCH</span><button class="back-home hidden" id="playerBackHome" data-view="home">← BACK TO OVERVIEW</button></div>
+      <div class="section-heading"><div><div class="eyebrow">PLAYER LOOKUP</div><h2>PLAYER <span>PROFILE</span></h2></div><span class="section-index">01 / SEARCH</span><a class="back-home hidden" id="playerBackHome" href="/" data-view="home">← BACK TO OVERVIEW</a></div>
       <div id="playerResult"></div>
     </section>
 
@@ -76,12 +84,12 @@
     </section>
 
     <section class="content-section hidden" id="dynamicSection">
-      <div class="section-heading"><div><div class="eyebrow" id="dynamicEyebrow">DATABASE</div><h2 id="dynamicTitle">HERO <span>STATISTICS</span></h2></div><button class="back-home" data-view="home">← BACK TO OVERVIEW</button></div>
+      <div class="section-heading"><div><div class="eyebrow" id="dynamicEyebrow">DATABASE</div><h2 id="dynamicTitle">HERO <span>STATISTICS</span></h2></div><a class="back-home" href="/" data-view="home">← BACK TO OVERVIEW</a></div>
       <div id="dynamicContent"></div>
     </section>
   </main>
 
-  <footer><a class="brand footer-brand" href="#" data-view="home"><span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span></a><span>Unofficial community project. Not affiliated with Valve.</span><span>DATA PROVIDED BY DEADLOCK API</span></footer>
+  <footer><a class="brand footer-brand" href="/" data-view="home"><span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span></a><span>Unofficial community project. Not affiliated with Valve.</span><span>DATA PROVIDED BY DEADLOCK API</span></footer>
   <div class="watch-dialog hidden" id="watchDialog" role="dialog" aria-modal="true" aria-labelledby="watchDialogTitle" aria-describedby="watchDialogStatus">
     <button class="watch-dialog-backdrop" type="button" data-close-watch-dialog aria-label="Close spectating instructions"></button>
     <div class="watch-dialog-panel">

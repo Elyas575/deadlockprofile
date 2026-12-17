@@ -10,6 +10,47 @@
   };
   const MATCHES_PER_PAGE = 15;
   const ACTIVE_MATCHES_PER_PAGE = 15;
+  const LEADERBOARD_REGIONS = [
+    { value: "NAmerica", label: "North America" },
+    { value: "Europe", label: "Europe" },
+    { value: "Asia", label: "South East Asia" },
+    { value: "SAmerica", label: "South America" },
+    { value: "Oceania", label: "Oceania" }
+  ];
+  const VIEW_ROUTES = {
+    home: "/",
+    heroes: "/Heroes",
+    builds: "/Top-Builds",
+    matches: "/Live-Matches",
+    statistics: "/Statistics",
+    leaderboards: "/Leaderboards"
+  };
+  const PAGE_METADATA = {
+    home: {
+      title: "Deadlock Profile | Player Stats, Builds & Leaderboards",
+      description: "Explore Deadlock player stats, match history, hero performance, live matches, ranked leaderboards and popular builds."
+    },
+    heroes: {
+      title: "Deadlock Heroes | Hero Statistics & Performance",
+      description: "Explore Deadlock hero statistics, regional top players, win rates and hero performance."
+    },
+    builds: {
+      title: "Deadlock Top Builds | Hero Build Stats & Win Rates",
+      description: "Browse popular Deadlock hero builds, match counts, player counts, wins and win rates."
+    },
+    matches: {
+      title: "Deadlock Live Matches | Active Match Tracker",
+      description: "Browse active Deadlock matches, hero lineups, game modes and spectator counts."
+    },
+    statistics: {
+      title: "Deadlock Statistics | Rank Distribution & Game Data",
+      description: "View Deadlock ranked distribution and game statistics from community API data."
+    },
+    leaderboards: {
+      title: "Deadlock Leaderboards | Regional Player Rankings",
+      description: "Explore Deadlock player leaderboards by region, with Steam profile links and top heroes."
+    }
+  };
   let heroAssetsPromise = null;
   let rankAssetsPromise = null;
   let itemAssetsPromise = null;
@@ -153,10 +194,10 @@
     container.innerHTML = `<div class="error-panel"><b>${esc(title)}</b><br>${esc(error.message || error)}<br><br><span class="muted">The page is still usable, but this data source did not return a usable response.</span></div>`;
   }
 
-  function leaderboardPlayerCell(player, singleProfile=false) {
+  function leaderboardPlayerCell(player) {
     const accountIds=leaderboardAccountIds(player);
-    const name=first(player.account_name,accountIds.length?"Choose possible account":"Find Steam profile");
-    if(singleProfile&&accountIds.length) {
+    const name=first(player.account_name,accountIds.length?"Player profile":"Find Steam profile");
+    if(accountIds.length) {
       if(accountIds.length>1&&!player.candidate_profile_resolved) {
         const initial=esc(String(name).trim().slice(0,1).toLocaleUpperCase()||"?");
         return `<span class="leaderboard-player-cell"><span class="leaderboard-avatar leaderboard-avatar-fallback" aria-hidden="true">${initial}</span><span class="leaderboard-player">${esc(name)}<small> · selecting profile</small></span></span>`;
@@ -169,9 +210,6 @@
         :`<span class="leaderboard-avatar leaderboard-avatar-fallback" aria-hidden="true">${esc(String(name).trim().slice(0,1).toLocaleUpperCase()||"?")}</span>`;
       return `<span class="leaderboard-player-cell">${avatar}<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountId)}" data-player-name="${esc(profile?.personaname||"")}" data-profile-url="${esc(profile?.profileurl||"")}" data-avatar="${esc(avatarUrl)}" title="Best available profile match">${esc(name)}</button></span>`;
     }
-    if(player.resolved_account_id) return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountIds[0])}" title="Selected as the highest-ranked profile candidate">${esc(name)}<small> · highest-ranked profile</small></button>`;
-    if (accountIds.length===1) return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountIds[0])}">${esc(name)}</button>`;
-    if (accountIds.length>1) return `<button class="leaderboard-player" type="button" data-leaderboard-candidates="${esc(accountIds.join(","))}" data-player-name="${esc(player.account_name||"")}">${esc(name)}<small> · ${accountIds.length} possible profiles</small></button>`;
     return player.account_name
       ? `<button class="leaderboard-player" type="button" data-leaderboard-search-name="${esc(player.account_name)}">${esc(name)}</button>`
       : esc(name);
@@ -205,6 +243,36 @@
     player.candidate_rank_data_complete=candidates.every(candidate=>candidate.rank!==null);
     player.candidate_resolution_source=Number(best.rank?.rank)>0?"rank":"fallback";
     player.candidate_profile_resolved=true;
+  }
+
+  async function resolveHeroLeaderboardCandidates(players, requestVersion) {
+    const candidateIds=[...new Set(players
+      .filter(player=>possibleLeaderboardAccountIds(player).length>1)
+      .flatMap(possibleLeaderboardAccountIds))];
+    const missingIds=candidateIds.filter(id=>!state.leaderboardCandidateRankCache.has(id));
+    const lookupErrors=[];
+    for(let offset=0;offset<missingIds.length;offset+=LEADERBOARD_CANDIDATE_BATCH_SIZE) {
+      if(requestVersion!==state.heroRequestVersion||state.view!=="heroes") return {error:"",stale:true};
+      const batch=missingIds.slice(offset,offset+LEADERBOARD_CANDIDATE_BATCH_SIZE);
+      try {
+        const records=normalizeList(await DeadlockAPI.playerRanks(batch));
+        const returnedRanks=new Map(records.map(rank=>[String(rank.account_id),rank]));
+        for(const id of batch) state.leaderboardCandidateRankCache.set(id,returnedRanks.get(id)||null);
+      } catch(error) {
+        lookupErrors.push(error.message||String(error));
+      }
+    }
+    if(requestVersion!==state.heroRequestVersion||state.view!=="heroes") return {error:"",stale:true};
+    const ranksById=new Map(candidateIds.map(id=>[id,state.leaderboardCandidateRankCache.get(id)||null]));
+    for(const player of players) {
+      const ids=possibleLeaderboardAccountIds(player);
+      if(ids.length>1) resolveRankedLeaderboardCandidate(player,ranksById);
+      else if(ids.length===1) {
+        player.resolved_account_id=ids[0];
+        player.candidate_profile_resolved=true;
+      }
+    }
+    return {error:[...new Set(lookupErrors)].join(" "),stale:false};
   }
 
   function updateLeaderboardProfileNotes() {
@@ -311,12 +379,7 @@
     const lookupSearch=state.leaderboardSearch;
     let succeeded=false;
     try {
-      const requestedIds=new Set(missingIds);
-      const profiles=normalizeList(await DeadlockAPI.playerSteams(missingIds));
-      const profilesById=new Map(profiles
-        .filter(profile=>requestedIds.has(String(profile.account_id)))
-        .map(profile=>[String(profile.account_id),profile]));
-      for(const id of missingIds) state.leaderboardSteamProfileCache.set(id,profilesById.get(id)||null);
+      await loadLeaderboardSteamProfiles(missingIds);
       if(requestVersion===state.heroRequestVersion&&lookupRegion===state.leaderboardRegion) {
         state.leaderboardSteamProfileLookupError="";
       }
@@ -336,74 +399,25 @@
     }
   }
 
+  async function loadLeaderboardSteamProfiles(accountIds) {
+    const validIds=[...new Set(accountIds.map(String).filter(id=>/^\d{1,10}$/.test(id)&&BigInt(id)<=4294967295n))];
+    const missingIds=validIds.filter(id=>!state.leaderboardSteamProfileCache.has(id));
+    if(!missingIds.length) return;
+    const requestedIds=new Set(missingIds);
+    const profiles=normalizeList(await DeadlockAPI.playerSteams(missingIds));
+    const profilesById=new Map(profiles
+      .filter(profile=>requestedIds.has(String(profile.account_id)))
+      .map(profile=>[String(profile.account_id),profile]));
+    for(const id of missingIds) state.leaderboardSteamProfileCache.set(id,profilesById.get(id)||null);
+  }
+
   function configurePlayerBackButton() {
     const button=$("#playerBackHome");
     const returnTo=state.playerReturnView==="leaderboards"?"leaderboards":"home";
     button.dataset.view=returnTo;
+    button.href=VIEW_ROUTES[returnTo];
     button.textContent=returnTo==="leaderboards"?"← BACK TO LEADERBOARD":"← BACK TO OVERVIEW";
     button.classList.remove("hidden");
-  }
-
-  async function showLeaderboardCandidates(button) {
-    const cell=button.closest("td");
-    let panel=cell.querySelector(".leaderboard-profile-choices");
-    if (panel) {
-      panel.classList.toggle("hidden");
-      return;
-    }
-    panel=document.createElement("div");
-    panel.className="leaderboard-profile-choices";
-    const message=document.createElement("p");
-    message.textContent="Loading possible Steam profiles…";
-    panel.append(message);
-    cell.append(panel);
-    const ids=button.dataset.leaderboardCandidates.split(",").filter(id=>/^\d{1,10}$/.test(id));
-    try {
-      const requestedIds=new Set(ids);
-      const profiles=normalizeList(await DeadlockAPI.playerSteams(ids)).filter(profile=>{
-        const id=String(profile.account_id??"");
-        return requestedIds.has(id)&&/^\d{1,10}$/.test(id)&&BigInt(id)<=4294967295n;
-      });
-      panel.replaceChildren();
-      const note=document.createElement("p");
-      note.textContent=`Possible profiles for “${button.dataset.playerName}”. These are candidates, not accounts known to belong to one person.`;
-      panel.append(note);
-      for (const profile of profiles) {
-        const choice=document.createElement("button");
-        choice.type="button";
-        choice.className="leaderboard-profile-choice";
-        choice.dataset.leaderboardAccountId=String(profile.account_id);
-        choice.dataset.playerName=profile.personaname||"";
-        choice.dataset.profileUrl=profile.profileurl||"";
-        choice.dataset.avatar=profile.avatarfull||"";
-        if (/^https:\/\//i.test(profile.avatarfull||"")) {
-          const avatar=document.createElement("img");
-          avatar.src=profile.avatarfull;
-          avatar.alt="";
-          avatar.loading="lazy";
-          choice.append(avatar);
-        }
-        const description=document.createElement("span");
-        const name=document.createElement("b");
-        name.textContent=profile.personaname||"Unnamed Steam profile";
-        const account=document.createElement("small");
-        account.textContent=`Steam account ID ${profile.account_id}`;
-        description.append(name,account);
-        choice.append(description);
-        panel.append(choice);
-      }
-      if (!profiles.length) {
-        const empty=document.createElement("p");
-        empty.textContent="The API could not resolve these candidates to Steam profiles.";
-        panel.append(empty);
-      }
-    } catch(error) {
-      panel.replaceChildren();
-      const message=document.createElement("p");
-      message.className="error-panel";
-      message.textContent=error.message||"Unable to load possible Steam profiles.";
-      panel.append(message);
-    }
   }
 
   function accountIdFromQuery(query) {
@@ -897,11 +911,42 @@
     }
   }
 
+  function viewFromPath(pathname) {
+    let normalized=decodeURIComponent(pathname).replace(/\/index\.html$/i,"").replace(/\/+$/,"").toLocaleLowerCase();
+    if(!normalized) normalized="/";
+    return Object.entries(VIEW_ROUTES).find(([,route])=>route!=="/"&&(route.toLocaleLowerCase()===normalized||normalized.endsWith(route.toLocaleLowerCase())))?.[0]||"home";
+  }
+
+  function updatePageMetadata(view) {
+    const metadata=PAGE_METADATA[view];
+    if(!metadata) return;
+    document.title=metadata.title;
+    const description=document.querySelector('meta[name="description"]');
+    if(description) description.content=metadata.description;
+    const canonical=document.querySelector('link[rel="canonical"]');
+    if(canonical) canonical.href=`https://deadlockprofile.com${VIEW_ROUTES[view]}`;
+    const openGraphTitle=document.querySelector('meta[property="og:title"]');
+    if(openGraphTitle) openGraphTitle.content=metadata.title;
+    const openGraphDescription=document.querySelector('meta[property="og:description"]');
+    if(openGraphDescription) openGraphDescription.content=metadata.description;
+    const openGraphUrl=document.querySelector('meta[property="og:url"]');
+    if(openGraphUrl) openGraphUrl.content=`https://deadlockprofile.com${VIEW_ROUTES[view]}`;
+  }
+
+  function navigateToView(view) {
+    const route=VIEW_ROUTES[view]||VIEW_ROUTES.home;
+    if(["http:","https:"].includes(window.location.protocol)&&window.location.pathname!==route) {
+      window.history.pushState({view},"",route);
+    }
+    setView(view);
+  }
+
   function setView(view) {
     if(activeMatchesRefreshTimer) { clearTimeout(activeMatchesRefreshTimer); activeMatchesRefreshTimer=null; }
     state.matchDetailRequestVersion++;
     state.view=view;
     state.heroRequestVersion++;
+    updatePageMetadata(view);
     document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
     $("#homeHero").classList.toggle("hidden",view!=="home");
     $("#overviewStats").classList.toggle("hidden",view!=="home");
@@ -927,7 +972,7 @@
       if (requestVersion!==state.heroRequestVersion || state.view!=="heroes") return;
       if (!heroes.length) throw new Error("The API returned no selectable heroes.");
       const options=heroes.map(hero=>`<option value="${esc(hero.id)}">${esc(hero.name)}</option>`).join("");
-      const regions=["Europe","Asia","NAmerica","SAmerica","Oceania"].map(region=>`<option value="${region}">${region}</option>`).join("");
+      const regions=LEADERBOARD_REGIONS.map(({value,label})=>`<option value="${value}">${label}</option>`).join("");
       $("#dynamicContent").innerHTML=`
         <div class="hero-explorer-controls">
           <label>HERO<select id="heroSelector">${options}</select></label>
@@ -1036,7 +1081,15 @@
       catch(error) { errors.push(`Build statistics: ${error.message||error}`); }
     }
     if (requestVersion!==state.heroRequestVersion || !document.getElementById("heroExplorerData")) return;
-    const playerRows=players.slice(0,30).map((player,index)=>{
+    const visiblePlayers=players.slice(0,30);
+    const resolution=await resolveHeroLeaderboardCandidates(visiblePlayers,requestVersion);
+    if(resolution.stale||requestVersion!==state.heroRequestVersion) return;
+    if(resolution.error) errors.push(`Player rank comparison incomplete: ${resolution.error} A best-available account is shown for each row.`);
+    const accountIds=visiblePlayers.map(player=>player.resolved_account_id).filter(Boolean);
+    try { await loadLeaderboardSteamProfiles(accountIds); }
+    catch(error) { errors.push(`Steam profile pictures unavailable: ${error.message||error}`); }
+    if(requestVersion!==state.heroRequestVersion||!document.getElementById("heroExplorerData")) return;
+    const playerRows=visiblePlayers.map((player,index)=>{
       const topHeroes=Array.isArray(player.top_hero_ids)&&player.top_hero_ids.length?player.top_hero_ids.map(heroName).join(", "):"—";
       return `<tr><td>${fmt(first(player.rank,index+1))}</td><td>${leaderboardPlayerCell(player)}</td><td>${esc(topHeroes)}</td></tr>`;
     }).join("");
@@ -1051,7 +1104,7 @@
     const errorNotes=errors.map(error=>`<div class="api-note">${esc(error)}</div>`).join("");
     container.innerHTML=`
       ${errorNotes}
-      <div class="data-card"><h3>TOP ${esc(heroName(heroId))} PLAYERS · ${esc(region)}</h3><p class="muted">Leaderboard names can map to multiple possible Steam profiles. Click a name to inspect candidates; this does not mean they belong to one person.</p><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>#</th><th>PLAYER</th><th>TOP HEROES</th></tr></thead><tbody>${playerRows||'<tr><td colspan="3">No leaderboard players returned.</td></tr>'}</tbody></table></div></div>
+      <div class="data-card"><h3>TOP ${esc(heroName(heroId))} PLAYERS · ${esc(leaderboardRegionName(region))}</h3><p class="muted">Each name opens one best-match Steam profile, selected by latest reported rank when available. This is not proof of account ownership.</p><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>#</th><th>PLAYER</th><th>TOP HEROES</th></tr></thead><tbody>${playerRows||'<tr><td colspan="3">No leaderboard players returned.</td></tr>'}</tbody></table></div></div>
       <div class="data-card hero-build-card"><h3>TOP BUILDS FOR ${esc(heroName(heroId).toUpperCase())}</h3><p class="muted">Ranked by match count in the available API data. Open a build to view its saved item and ability order.</p><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>BUILD ID</th><th>PLAYERS</th><th>MATCHES</th><th>WINS</th><th>WIN RATE</th><th></th></tr></thead><tbody>${buildRows||'<tr><td colspan="6">No build statistics returned for this hero.</td></tr>'}</tbody></table></div></div>
       <div id="heroBuildDetail"></div>`;
   }
@@ -1113,7 +1166,7 @@
 
   const LEADERBOARD_PAGE_SIZE = 25;
   const LEADERBOARD_CANDIDATE_BATCH_SIZE = 250;
-  const leaderboardRegionName = region => region==="NAmerica"?"North America":region==="SAmerica"?"South America":region;
+  const leaderboardRegionName = region => LEADERBOARD_REGIONS.find(option=>option.value===region)?.label||region;
 
   function renderLeaderboardRows() {
     const body=$("#leaderboardTbody");
@@ -1140,7 +1193,7 @@
           return `<span class="leaderboard-hero" title="${esc(name)}">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}<span>${esc(name)}</span></span>`;
         }).join("")
         :'<span class="muted">No hero data</span>';
-      return `<tr${rank===1?' class="leaderboard-top-row"':""}><td><span class="leaderboard-place${rankClass}">${rankLabel}</span></td><td>${leaderboardPlayerCell(player,true)}</td><td><div class="leaderboard-heroes">${heroes}</div></td></tr>`;
+      return `<tr${rank===1?' class="leaderboard-top-row"':""}><td><span class="leaderboard-place${rankClass}">${rankLabel}</span></td><td>${leaderboardPlayerCell(player)}</td><td><div class="leaderboard-heroes">${heroes}</div></td></tr>`;
     }).join("")||'<tr><td colspan="3" class="leaderboard-empty">No players match this search.</td></tr>';
     $("#leaderboardResultCount").textContent=query
       ?`${fmt(filtered.length)} matching players`
@@ -1155,8 +1208,8 @@
   }
 
   async function loadLeaderboard(region=state.leaderboardRegion||"Europe") {
-    const regions=["Europe","Asia","NAmerica","SAmerica","Oceania"];
-    if(!regions.includes(region)) region="Europe";
+    const regions=LEADERBOARD_REGIONS;
+    if(!regions.some(option=>option.value===region)) region="Europe";
     state.leaderboardRegion=region;
     state.leaderboardSearch="";
     state.leaderboardPage=1;
@@ -1187,7 +1240,7 @@
       state.leaderboardHeroAssetError=heroAssetError;
       const topEntry=state.leaderboardEntries[0];
       const topName=topEntry?.account_name||"No ranked players returned";
-      const options=regions.map(option=>`<option value="${option}" ${region===option?"selected":""}>${option==="NAmerica"?"North America":option==="SAmerica"?"South America":option}</option>`).join("");
+      const options=regions.map(({value,label})=>`<option value="${value}" ${region===value?"selected":""}>${label}</option>`).join("");
       $("#dynamicContent").innerHTML=`
         <div class="leaderboard-summary">
           <div><span class="leaderboard-kicker">REGIONAL RANKINGS</span><h3>${esc(leaderboardRegionName(region))}</h3><p>Leaderboard positions and top heroes from the Deadlock API.</p></div>
@@ -1591,8 +1644,6 @@
       loadTopBuilds(buildHero.dataset.buildHeroId);
       return;
     }
-    const candidates=e.target.closest("[data-leaderboard-candidates]");
-    if(candidates) { showLeaderboardCandidates(candidates); return; }
     const leaderboardAccount=e.target.closest("[data-leaderboard-account-id]");
     if(leaderboardAccount) {
       const profile=leaderboardAccount.dataset.playerName||leaderboardAccount.dataset.profileUrl||leaderboardAccount.dataset.avatar?{
@@ -1642,9 +1693,13 @@
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape"&&!$("#watchDialog").classList.contains("hidden")) closeWatchDialog();
   });
-  document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+  document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",event=>{
+    if(button.tagName==="A") event.preventDefault();
+    navigateToView(button.dataset.view);
+  }));
+  window.addEventListener("popstate",()=>setView(viewFromPath(window.location.pathname)));
   $("#mobileMenu").addEventListener("click",()=>$(".main-nav").classList.toggle("open"));
   // API connectivity is tested on demand to avoid blocking the initial render.
   setApiStatus("READY",false);
-  setView("home");
+  setView(viewFromPath(window.location.pathname));
 })();

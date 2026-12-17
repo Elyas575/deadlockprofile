@@ -82,3 +82,9 @@ footer{max-width:1320px;margin:70px auto 0;padding:22px clamp(20px,5vw,76px);bor
 .match-detail-dismiss:hover,.match-detail-dismiss:focus-visible{border-color:var(--accent);color:white;outline:none}
 @media(max-width:760px){.match-item-phases{grid-template-columns:1fr}}
 @media(max-width:650px){.match-detail-panel{padding:13px}.match-detail-team-grid{grid-template-columns:1fr}.match-detail-player{grid-template-columns:30px minmax(0,1fr) auto;gap:6px}.match-detail-player>img{width:30px;height:30px}.match-detail-kda{font-size:11px}.match-detail-action{font-size:7px}}
+.nav-link,.quick-links a{color:inherit;text-decoration:none}
+.nav-link:hover,.nav-link:focus-visible,.quick-links a:hover,.quick-links a:focus-visible{text-decoration:none}
+.back-home{text-decoration:none}
+.section-heading .route-page-title{margin:7px 0 0;font-size:39px}
+.section-heading .route-page-title span{color:var(--accent)}
+@media(max-width:650px){.section-heading .route-page-title{font-size:32px}}

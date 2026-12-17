@@ -20,10 +20,13 @@ const MIME_TYPES = {
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
   ".webp": "image/webp"
 };
-const STATIC_ROOT_FILES = new Set(["index.html", "deadlock-profile-homepage.html"]);
-const STATIC_DIRECTORIES = new Set(["css", "js", "images"]);
+const STATIC_ROOT_FILES = new Set(["index.html", "deadlock-profile-homepage.html", "robots.txt", "sitemap.xml"]);
+const ROUTE_DIRECTORIES = new Set(["Heroes", "Top-Builds", "Live-Matches", "Statistics", "Leaderboards"]);
+const STATIC_DIRECTORIES = new Set(["css", "js", "images", ...ROUTE_DIRECTORIES]);
 
 function cacheTtlMs(pathname) {
   if (pathname.startsWith("/v1/assets/")) return 24 * 60 * 60 * 1000;
@@ -31,6 +34,7 @@ function cacheTtlMs(pathname) {
   if (/^\/v1\/matches\/\d+\/metadata$/.test(pathname)) return 30 * 60 * 1000;
   if (pathname.includes("/match-history")) return 5 * 60 * 1000;
   if (pathname.includes("steam-search")) return 60 * 1000;
+  if (pathname === "/v1/players/steam") return 30 * 60 * 1000;
   if (pathname.includes("/rank/distribution")) return 15 * 60 * 1000;
   if (pathname.includes("/rank") || pathname.includes("/region")) return 15 * 60 * 1000;
   if (pathname.includes("hero-stats")) return 10 * 60 * 1000;
@@ -289,6 +293,11 @@ function createServer(options = {}) {
       return;
     }
 
+    const routeDirectory = relativePath.replace(/[\\/]+$/, "");
+    if (ROUTE_DIRECTORIES.has(routeDirectory)) {
+      relativePath = path.join(routeDirectory, "index.html");
+    }
+
     const filePath = path.resolve(root, relativePath);
     const relative = path.relative(root, filePath);
     if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
@@ -309,10 +318,15 @@ function createServer(options = {}) {
         response.end("Not found");
         return;
       }
-      const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream";
+      const extension = path.extname(filePath).toLowerCase();
+      const cacheControl = extension === ".html"
+        ? "no-cache"
+        : [".js", ".css"].includes(extension)
+          ? "public, max-age=300"
+          : "public, max-age=3600";
       response.writeHead(200, {
-        "Cache-Control": "no-cache",
-        "Content-Type": contentType,
+        "Cache-Control": cacheControl,
+        "Content-Type": MIME_TYPES[extension] || "application/octet-stream",
         "X-Content-Type-Options": "nosniff"
       });
       if (request.method === "HEAD") {

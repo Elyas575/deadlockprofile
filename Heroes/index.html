@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <base href="/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e13">
+  <title>Deadlock Heroes | Hero Statistics & Performance</title>
+  <meta name="description" content="Explore Deadlock hero statistics, regional top players, win rates and hero performance.">
+  <link rel="canonical" href="https://deadlockprofile.com/Heroes">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Deadlock Profile">
+  <meta property="og:title" content="Deadlock Heroes | Hero Statistics & Performance">
+  <meta property="og:description" content="Explore Deadlock hero statistics, regional top players, win rates and hero performance.">
+  <meta property="og:url" content="https://deadlockprofile.com/Heroes">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Deadlock Profile","url":"https://deadlockprofile.com/","description":"Explore Deadlock player stats, match history, hero performance, live matches, ranked leaderboards and popular builds."}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/hero-explorer.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"Deadlock Heroes | Hero Statistics & Performance","description":"Explore Deadlock hero statistics, regional top players, win rates and hero performance.","url":"https://deadlockprofile.com/Heroes"}</script>
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <div class="snowfall" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="/" data-view="home" aria-label="Deadlock Profile home">
+      <span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a class="nav-link active" href="/" data-view="home">Overview</a>
+      <a class="nav-link" href="/Heroes" data-view="heroes">Heroes</a>
+      <a class="nav-link" href="/Top-Builds" data-view="builds">Top Builds</a>
+      <a class="nav-link" href="/Live-Matches" data-view="matches">Live Matches</a>
+      <a class="nav-link" href="/Leaderboards" data-view="leaderboards">Leaderboards</a>
+      <a class="nav-link" href="/Statistics" data-view="statistics">Statistics</a>
+    </nav>
+    <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
+  </header>
+
+  <main>
+    <section class="hero-section hidden" id="homeHero">
+      <div class="hero-copy">
+        <div class="eyebrow">Check Detailed Deadlock Stats and Leaderboards </div>
+        <h1>DEADLOCK<br><span> STATS TRACKER.</span></h1>
+        <p>Deadlock stats, match history, live matches and rankings. Search a player to explore their heroes, performance, recent games and rank.</p>
+        <form class="search-form" id="searchForm">
+          <span class="search-icon">⌕</span>
+          <input id="playerSearch" autocomplete="off" placeholder="Search a player name, Steam ID, or profile URL…" aria-label="Player name, Steam account ID, or Steam profile URL">
+          <button type="submit">SEARCH <span> </span></button>
+        </form>
+        <div class="search-hint">Search by Steam name, 32-bit account ID, SteamID64, or Steam profile URL.</div>
+        <div class="quick-links"><span>EXPLORE</span><a href="/Live-Matches" data-view="matches">Live matches</a><i></i><a href="/Top-Builds" data-view="builds">Top builds</a><i></i><a href="/Leaderboards" data-view="leaderboards">Top players</a><i></i><a href="/Heroes" data-view="heroes">Hero stats</a><i></i><a href="/Statistics" data-view="statistics">Rank distribution</a></div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-ring ring-one"></div><div class="art-ring ring-two"></div>
+        <div class="art-cross">＋</div><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+        <div class="art-core"><div class="core-inner">D</div></div>
+        <div class="art-label label-top">NEW YORK<br><b>UNDERGROUND</b></div>
+        <div class="art-label label-bottom">MATCH DATA // LIVE FEED</div>
+        <div class="art-coord">40°42'46.0"N<br>74°00'21.0"W</div>
+      </div>
+    </section>
+
+    <section class="stats-strip hidden" id="overviewStats">
+      <div><span class="strip-label">TRACKED MATCHES</span><strong id="trackedMatches">—</strong><small>From available API data</small></div>
+      <div><span class="strip-label">HEROES</span><strong id="heroCount">—</strong><small>Available in game assets</small></div>
+      <div><span class="strip-label">COMPETITIVE DATA</span><strong>LIVE</strong><small>When exposed by the API</small></div>
+      <div class="strip-note"><span class="mini-spark">✳</span><span>Built for the<br><b>Deadlock community.</b></span></div>
+    </section>
+
+    <section class="content-section hidden" id="playerSection">
+      <div class="section-heading"><div><div class="eyebrow">PLAYER LOOKUP</div><h2>PLAYER <span>PROFILE</span></h2></div><span class="section-index">01 / SEARCH</span><a class="back-home hidden" id="playerBackHome" href="/" data-view="home">← BACK TO OVERVIEW</a></div>
+      <div id="playerResult"></div>
+    </section>
+
+    <section class="content-section hidden" id="featureSection">
+      <div class="section-heading"><div><div class="eyebrow">THE ARMORY</div><h2>EXPLORE <span>DEADLOCK</span></h2></div><span class="section-index">02 / DISCOVER</span></div>
+      <div class="feature-grid">
+        <button class="feature-card feature-heroes" data-view="builds"><span class="feature-number">01</span><span class="feature-symbol">✳</span><span class="feature-title">TOP<br>HERO BUILDS</span><span class="feature-desc">Popular builds and win rates by hero</span><span class="feature-arrow">↗</span></button>
+        <button class="feature-card feature-ladder" data-view="leaderboards"><span class="feature-number">02</span><span class="feature-symbol">⌁</span><span class="feature-title">PLAYER<br>LEADERBOARDS</span><span class="feature-desc">See who's at the top</span><span class="feature-arrow">↗</span></button>
+        <button class="feature-card feature-meta" data-view="statistics"><span class="feature-number">03</span><span class="feature-symbol">◈</span><span class="feature-title">GAME<br>STATISTICS</span><span class="feature-desc">Ranks, regions and meta insights</span><span class="feature-arrow">↗</span></button>
+      </div>
+    </section>
+
+    <section class="content-section" id="dynamicSection">
+      <div class="section-heading"><div><div class="eyebrow" id="dynamicEyebrow">THE ROSTER</div><h1 class="route-page-title" id="dynamicTitle">HERO <span>STATISTICS</span></h1></div><a class="back-home" href="/" data-view="home">← BACK TO OVERVIEW</a></div>
+      <div id="dynamicContent"><article class="seo-intro"><h3>Deadlock hero statistics and performance</h3><p>Explore hero performance, regional player rankings and popular builds using available Deadlock game data.</p></article></div>
+    </section>
+  </main>
+
+  <footer><a class="brand footer-brand" href="/" data-view="home"><span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span></a><span>Unofficial community project. Not affiliated with Valve.</span><span>DATA PROVIDED BY DEADLOCK API</span></footer>
+  <div class="watch-dialog hidden" id="watchDialog" role="dialog" aria-modal="true" aria-labelledby="watchDialogTitle" aria-describedby="watchDialogStatus">
+    <button class="watch-dialog-backdrop" type="button" data-close-watch-dialog aria-label="Close spectating instructions"></button>
+    <div class="watch-dialog-panel">
+      <button class="watch-dialog-close" type="button" data-close-watch-dialog aria-label="Close">×</button>
+      <div class="eyebrow">SPECTATE MATCH</div>
+      <h2 id="watchDialogTitle">Match ID Copied!</h2>
+      <p class="watch-dialog-status" id="watchDialogStatus" role="status"></p>
+      <div class="watch-dialog-id"><span>MATCH ID</span><code id="watchMatchId"></code><button type="button" data-copy-current-match>Copy ID</button></div>
+      <h3>HOW TO SPECTATE</h3>
+      <ol class="watch-steps">
+        <li><span>01</span><div><b>Open Deadlock</b></div></li>
+        <li><span>02</span><div><b>Go to the Watch tab</b></div></li>
+        <li><span>03</span><div><b>Paste the Match ID and start spectating</b></div></li>
+      </ol>
+      <button class="watch-dialog-done" type="button" data-close-watch-dialog>GOT IT</button>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="js/api-config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

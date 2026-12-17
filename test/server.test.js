@@ -166,3 +166,33 @@ test("serves the app and configures the same-origin proxy", async t => {
   assert.equal(health.status, 200);
   assert.equal(upstreamPath, "/");
 });
+
+test("serves SEO route folders and the sitemap", async t => {
+  const base = await startProxy(t, (_request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    response.end("{}");
+  });
+  const routes = [
+    ["Heroes", "Deadlock Heroes | Hero Statistics & Performance"],
+    ["Top-Builds", "Deadlock Top Builds | Hero Build Stats & Win Rates"],
+    ["Live-Matches", "Deadlock Live Matches | Active Match Tracker"],
+    ["Statistics", "Deadlock Statistics | Rank Distribution & Game Data"],
+    ["Leaderboards", "Deadlock Leaderboards | Regional Player Rankings"]
+  ];
+
+  for (const [route, title] of routes) {
+    for (const suffix of ["", "/"]) {
+      const response = await fetch(`${base}/${route}${suffix}`);
+      const html = await response.text();
+      assert.equal(response.status, 200);
+      assert.ok(html.includes(`<title>${title}</title>`));
+      assert.ok(html.includes(`href="https://deadlockprofile.com/${route}"`));
+      assert.ok(html.includes('class="seo-intro"'));
+    }
+  }
+
+  const sitemap = await fetch(`${base}/sitemap.xml`);
+  assert.equal(sitemap.status, 200);
+  assert.match(await sitemap.text(), /https:\/\/deadlockprofile\.com\/Leaderboards/);
+  assert.equal((await fetch(`${base}/robots.txt`)).status, 200);
+});
