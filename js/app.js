@@ -5,7 +5,7 @@
     heroNames: new Map(), heroImages: new Map(), rankNames: new Map(), rankImages: new Map(), itemNames: new Map(), itemImages: new Map(), itemTypes: new Map(),
     heroRequestVersion: 0, matchDetailRequestVersion: 0, playerChoiceRequestVersion: 0, matchDetailTrigger: null, openMatchDetailId: "", selectedBuildHeroId: "",
     activeMatches: [], activeMatchesUpdatedAt: null, activeMatchesError: "", activeMatchesHeroError: "", activeMatchesLoading: false,
-    leaderboardRegion: "Europe", leaderboardEntries: [], leaderboardSearch: "", leaderboardPage: 1, leaderboardHeroAssetError: "", leaderboardCandidateRankCache: new Map(), leaderboardCandidateLookupPending: false, leaderboardCandidateLookupError: "", leaderboardRankAssetError: "", playerReturnView: "home",
+    leaderboardRegion: "Europe", leaderboardEntries: [], leaderboardSearch: "", leaderboardPage: 1, leaderboardHeroAssetError: "", leaderboardCandidateRankCache: new Map(), leaderboardCandidateLookupPending: false, leaderboardCandidateLookupError: "", leaderboardRankAssetError: "", leaderboardSteamProfileCache: new Map(), leaderboardSteamProfileLookupPending: false, leaderboardSteamProfileLookupError: "", playerReturnView: "home",
     activeMatchFilters: { mode: "all", type: "all", hero: "all", sort: "spectators", visible: 15 }
   };
   const MATCHES_PER_PAGE = 15;
@@ -34,8 +34,10 @@
   const showToast = message => { const t=$("#toast"); t.textContent=message; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),3000); };
 
   function setApiStatus(text, good=false) {
-    $("#apiStatus").textContent = text;
-    $(".live-dot").style.background = good ? "var(--mint)" : "var(--accent)";
+    const status=$("#apiStatus");
+    const dot=$(".live-dot");
+    if(status) status.textContent=text;
+    if(dot) dot.style.background=good?"var(--mint)":"var(--accent)";
   }
 
   function normalizeList(data) {
@@ -155,9 +157,17 @@
     const accountIds=leaderboardAccountIds(player);
     const name=first(player.account_name,accountIds.length?"Choose possible account":"Find Steam profile");
     if(singleProfile&&accountIds.length) {
-      if(accountIds.length>1&&!player.candidate_profile_resolved) return `<span class="leaderboard-player">${esc(name)}<small> · selecting profile</small></span>`;
+      if(accountIds.length>1&&!player.candidate_profile_resolved) {
+        const initial=esc(String(name).trim().slice(0,1).toLocaleUpperCase()||"?");
+        return `<span class="leaderboard-player-cell"><span class="leaderboard-avatar leaderboard-avatar-fallback" aria-hidden="true">${initial}</span><span class="leaderboard-player">${esc(name)}<small> · selecting profile</small></span></span>`;
+      }
       const accountId=player.resolved_account_id||accountIds[0];
-      return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountId)}" title="Best available profile match">${esc(name)}</button>`;
+      const profile=state.leaderboardSteamProfileCache.get(String(accountId));
+      const avatarUrl=[profile?.avatarfull,profile?.avatarmedium,profile?.avatar].find(url=>/^https:\/\//i.test(String(url||"")))||"";
+      const avatar=avatarUrl
+        ?`<img class="leaderboard-avatar" src="${esc(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+        :`<span class="leaderboard-avatar leaderboard-avatar-fallback" aria-hidden="true">${esc(String(name).trim().slice(0,1).toLocaleUpperCase()||"?")}</span>`;
+      return `<span class="leaderboard-player-cell">${avatar}<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountId)}" data-player-name="${esc(profile?.personaname||"")}" data-profile-url="${esc(profile?.profileurl||"")}" data-avatar="${esc(avatarUrl)}" title="Best available profile match">${esc(name)}</button></span>`;
     }
     if(player.resolved_account_id) return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountIds[0])}" title="Selected as the highest-ranked profile candidate">${esc(name)}<small> · highest-ranked profile</small></button>`;
     if (accountIds.length===1) return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountIds[0])}">${esc(name)}</button>`;
@@ -220,9 +230,12 @@
     }
     const candidateNote=$("#leaderboardCandidateNote");
     if(candidateNote) {
-      candidateNote.textContent=state.leaderboardCandidateLookupError
-        ?`Some profiles could not be compared by rank: ${state.leaderboardCandidateLookupError}. One best-available account is shown per row. `
-        :`Each player name links to one account, selected by latest reported rank among up to 10 API candidates when available. This is a best-match, not proof of account ownership. ${state.leaderboardRankAssetError?`Rank names unavailable: ${state.leaderboardRankAssetError}. `:""}`;
+      const notes=[state.leaderboardCandidateLookupError
+        ?`Some profiles could not be compared by rank: ${state.leaderboardCandidateLookupError}. One best-available account is shown per row.`
+        :"Each player name links to one account, selected by latest reported rank among up to 10 API candidates when available. This is a best-match, not proof of account ownership."];
+      if(state.leaderboardRankAssetError) notes.push(`Rank names unavailable: ${state.leaderboardRankAssetError}.`);
+      if(state.leaderboardSteamProfileLookupError) notes.push(`Steam profile pictures unavailable: ${state.leaderboardSteamProfileLookupError}.`);
+      candidateNote.textContent=notes.join(" ");
     }
   }
 
@@ -278,6 +291,47 @@
       if(state.view==="leaderboards") {
         updateLeaderboardProfileNotes();
         renderLeaderboardRows();
+      }
+    }
+  }
+
+  async function resolveVisibleLeaderboardAvatars(players) {
+    if(state.leaderboardCandidateLookupPending||state.leaderboardSteamProfileLookupPending) return;
+    const accountIds=[...new Set(players.flatMap(player=>{
+      if(player.resolved_account_id) return [String(player.resolved_account_id)];
+      const candidates=possibleLeaderboardAccountIds(player);
+      return candidates.length===1?candidates:[];
+    }))];
+    const missingIds=accountIds.filter(id=>!state.leaderboardSteamProfileCache.has(id));
+    if(!missingIds.length) return;
+    state.leaderboardSteamProfileLookupPending=true;
+    const requestVersion=state.heroRequestVersion;
+    const lookupRegion=state.leaderboardRegion;
+    const lookupPage=state.leaderboardPage;
+    const lookupSearch=state.leaderboardSearch;
+    let succeeded=false;
+    try {
+      const requestedIds=new Set(missingIds);
+      const profiles=normalizeList(await DeadlockAPI.playerSteams(missingIds));
+      const profilesById=new Map(profiles
+        .filter(profile=>requestedIds.has(String(profile.account_id)))
+        .map(profile=>[String(profile.account_id),profile]));
+      for(const id of missingIds) state.leaderboardSteamProfileCache.set(id,profilesById.get(id)||null);
+      if(requestVersion===state.heroRequestVersion&&lookupRegion===state.leaderboardRegion) {
+        state.leaderboardSteamProfileLookupError="";
+      }
+      succeeded=true;
+    } catch(error) {
+      if(requestVersion===state.heroRequestVersion&&lookupRegion===state.leaderboardRegion) {
+        state.leaderboardSteamProfileLookupError=error.message||String(error);
+      }
+    } finally {
+      state.leaderboardSteamProfileLookupPending=false;
+      if(state.view==="leaderboards") {
+        updateLeaderboardProfileNotes();
+        if(succeeded||requestVersion!==state.heroRequestVersion||lookupRegion!==state.leaderboardRegion||lookupPage!==state.leaderboardPage||lookupSearch!==state.leaderboardSearch) {
+          renderLeaderboardRows();
+        }
       }
     }
   }
@@ -1058,7 +1112,7 @@
   }
 
   const LEADERBOARD_PAGE_SIZE = 25;
-  const LEADERBOARD_CANDIDATE_BATCH_SIZE = 50;
+  const LEADERBOARD_CANDIDATE_BATCH_SIZE = 250;
   const leaderboardRegionName = region => region==="NAmerica"?"North America":region==="SAmerica"?"South America":region;
 
   function renderLeaderboardRows() {
@@ -1097,6 +1151,7 @@
     $("#leaderboardNoResults")?.classList.toggle("hidden",filtered.length>0);
     updateLeaderboardProfileNotes();
     void resolveVisibleLeaderboardCandidates(visible);
+    void resolveVisibleLeaderboardAvatars(visible);
   }
 
   async function loadLeaderboard(region=state.leaderboardRegion||"Europe") {
@@ -1107,6 +1162,7 @@
     state.leaderboardPage=1;
     state.leaderboardCandidateLookupError="";
     state.leaderboardRankAssetError="";
+    state.leaderboardSteamProfileLookupError="";
     const requestVersion=++state.heroRequestVersion;
     $("#dynamicEyebrow").textContent="THE LADDER"; $("#dynamicTitle").innerHTML='PLAYER <span>LEADERBOARDS</span>';
     $("#dynamicContent").innerHTML='<div class="loading">LOADING LEADERBOARD…</div>';
@@ -1539,7 +1595,7 @@
     if(candidates) { showLeaderboardCandidates(candidates); return; }
     const leaderboardAccount=e.target.closest("[data-leaderboard-account-id]");
     if(leaderboardAccount) {
-      const profile=leaderboardAccount.dataset.playerName||leaderboardAccount.dataset.profileUrl?{
+      const profile=leaderboardAccount.dataset.playerName||leaderboardAccount.dataset.profileUrl||leaderboardAccount.dataset.avatar?{
         account_id:leaderboardAccount.dataset.leaderboardAccountId,
         personaname:leaderboardAccount.dataset.playerName,
         profileurl:leaderboardAccount.dataset.profileUrl,
