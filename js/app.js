@@ -3,8 +3,9 @@
   const state = {
     view: "home", player: null, lastSearch: "",
     heroNames: new Map(), heroImages: new Map(), rankNames: new Map(), rankImages: new Map(), itemNames: new Map(), itemImages: new Map(), itemTypes: new Map(),
-    heroRequestVersion: 0, matchDetailRequestVersion: 0, matchDetailTrigger: null, openMatchDetailId: "", selectedBuildHeroId: "",
-    activeMatches: [], activeMatchesUpdatedAt: null, activeMatchesError: "", activeMatchesHeroError: "", activeMatchesLoading: false, leaderboardRegion: "Europe",
+    heroRequestVersion: 0, matchDetailRequestVersion: 0, playerChoiceRequestVersion: 0, matchDetailTrigger: null, openMatchDetailId: "", selectedBuildHeroId: "",
+    activeMatches: [], activeMatchesUpdatedAt: null, activeMatchesError: "", activeMatchesHeroError: "", activeMatchesLoading: false,
+    leaderboardRegion: "Europe", leaderboardEntries: [], leaderboardSearch: "", leaderboardPage: 1, leaderboardHeroAssetError: "", leaderboardCandidateRankCache: new Map(), leaderboardCandidateLookupPending: false, leaderboardCandidateLookupError: "", leaderboardRankAssetError: "", playerReturnView: "home",
     activeMatchFilters: { mode: "all", type: "all", hero: "all", sort: "spectators", visible: 15 }
   };
   const MATCHES_PER_PAGE = 15;
@@ -150,16 +151,143 @@
     container.innerHTML = `<div class="error-panel"><b>${esc(title)}</b><br>${esc(error.message || error)}<br><br><span class="muted">The page is still usable, but this data source did not return a usable response.</span></div>`;
   }
 
-  function leaderboardPlayerCell(player) {
-    const accountIds=Array.isArray(player.possible_account_ids)
-      ? [...new Set(player.possible_account_ids.map(String).filter(id=>/^\d{1,10}$/.test(id)&&BigInt(id)<=4294967295n))].slice(0,10)
-      : [];
+  function leaderboardPlayerCell(player, singleProfile=false) {
+    const accountIds=leaderboardAccountIds(player);
     const name=first(player.account_name,accountIds.length?"Choose possible account":"Find Steam profile");
+    if(singleProfile&&accountIds.length) {
+      if(accountIds.length>1&&!player.candidate_profile_resolved) return `<span class="leaderboard-player">${esc(name)}<small> · selecting profile</small></span>`;
+      const accountId=player.resolved_account_id||accountIds[0];
+      return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountId)}" title="Best available profile match">${esc(name)}</button>`;
+    }
+    if(player.resolved_account_id) return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountIds[0])}" title="Selected as the highest-ranked profile candidate">${esc(name)}<small> · highest-ranked profile</small></button>`;
     if (accountIds.length===1) return `<button class="leaderboard-player" type="button" data-leaderboard-account-id="${esc(accountIds[0])}">${esc(name)}</button>`;
-    if (accountIds.length>1) return `<button class="leaderboard-player" type="button" data-leaderboard-candidates="${esc(accountIds.join(","))}" data-player-name="${esc(player.account_name||"")}">${esc(name)}<small> · choose possible Steam profile</small></button>`;
+    if (accountIds.length>1) return `<button class="leaderboard-player" type="button" data-leaderboard-candidates="${esc(accountIds.join(","))}" data-player-name="${esc(player.account_name||"")}">${esc(name)}<small> · ${accountIds.length} possible profiles</small></button>`;
     return player.account_name
       ? `<button class="leaderboard-player" type="button" data-leaderboard-search-name="${esc(player.account_name)}">${esc(name)}</button>`
       : esc(name);
+  }
+
+  function leaderboardAccountIds(player) {
+    if(player.resolved_account_id) return [String(player.resolved_account_id)];
+    if(Array.isArray(player.ranked_candidate_ids)) return player.ranked_candidate_ids;
+    return possibleLeaderboardAccountIds(player);
+  }
+
+  function possibleLeaderboardAccountIds(player) {
+    return Array.isArray(player.possible_account_ids)
+      ? [...new Set(player.possible_account_ids.map(String).filter(id=>/^\d{1,10}$/.test(id)&&BigInt(id)<=4294967295n))].slice(0,10)
+      : [];
+  }
+
+  function resolveRankedLeaderboardCandidate(player, ranksById) {
+    const candidateIds=possibleLeaderboardAccountIds(player);
+    const candidates=candidateIds.map((id,index)=>({id,index,rank:ranksById.get(id)||null}));
+    if(!candidates.length) return;
+    candidates.sort((a,b)=>
+      (Number(b.rank?.rank)||0)-(Number(a.rank?.rank)||0)
+      ||(Number(b.rank?.subrank)||0)-(Number(a.rank?.subrank)||0)
+      ||(Number(b.rank?.last_match?.start_time)||0)-(Number(a.rank?.last_match?.start_time)||0)
+      ||a.index-b.index
+    );
+    const best=candidates[0];
+    player.resolved_account_id=best.id;
+    player.resolved_rank=best.rank;
+    player.candidate_rank_data_complete=candidates.every(candidate=>candidate.rank!==null);
+    player.candidate_resolution_source=Number(best.rank?.rank)>0?"rank":"fallback";
+    player.candidate_profile_resolved=true;
+  }
+
+  function updateLeaderboardProfileNotes() {
+    const top=state.leaderboardEntries[0];
+    const topNote=$("#leaderboardTopEntryNote");
+    const ids=top?possibleLeaderboardAccountIds(top):[];
+    if(topNote) {
+      if(!top) topNote.textContent="No ranked players were returned.";
+      else if(ids.length<=1) topNote.textContent="The API returned a single account for this leaderboard entry.";
+      else if(!top.candidate_profile_resolved) topNote.textContent="Selecting one profile using the latest available rank data…";
+      else if(Number(top.resolved_rank?.rank)>0) {
+        const rankLabel=state.rankNames.has(String(top.resolved_rank.rank))
+          ?rankName(top.resolved_rank)
+          :`Rank ${top.resolved_rank.rank}.${top.resolved_rank.subrank}`;
+        topNote.textContent=`Selected account ${top.resolved_account_id} by highest latest-reported rank (${rankLabel}) among up to 10 API candidates. This is a best-match, not proof of account ownership.${top.candidate_rank_data_complete?"":" Some candidate rank records were unavailable."}`;
+      } else if(Number(top.resolved_rank?.last_match?.start_time)>0) {
+        topNote.textContent=`No candidate had a nonzero reported rank; selected account ${top.resolved_account_id} by the most recent available rank record.${state.leaderboardCandidateLookupError?" Some candidate rank records could not be compared.":""}`;
+      } else if(state.leaderboardCandidateLookupError) {
+        topNote.textContent=`Rank lookup was incomplete; selected account ${top.resolved_account_id} from available candidates. ${state.leaderboardCandidateLookupError}`;
+      } else {
+        topNote.textContent=`No candidate had a nonzero reported rank; using account ${top.resolved_account_id} from the API list as the best available match.`;
+      }
+    }
+    const candidateNote=$("#leaderboardCandidateNote");
+    if(candidateNote) {
+      candidateNote.textContent=state.leaderboardCandidateLookupError
+        ?`Some profiles could not be compared by rank: ${state.leaderboardCandidateLookupError}. One best-available account is shown per row. `
+        :`Each player name links to one account, selected by latest reported rank among up to 10 API candidates when available. This is a best-match, not proof of account ownership. ${state.leaderboardRankAssetError?`Rank names unavailable: ${state.leaderboardRankAssetError}. `:""}`;
+    }
+  }
+
+  async function resolveVisibleLeaderboardCandidates(players) {
+    if(state.leaderboardCandidateLookupPending) return;
+    const unresolved=players.filter(player=>!player.candidate_profile_resolved&&possibleLeaderboardAccountIds(player).length>1);
+    if(!unresolved.length) return;
+    state.leaderboardCandidateLookupPending=true;
+    const requestVersion=state.heroRequestVersion;
+    const lookupRegion=state.leaderboardRegion;
+    const lookupErrors=[];
+    try {
+      const candidateIds=[...new Set(unresolved.flatMap(possibleLeaderboardAccountIds))];
+      const missingIds=candidateIds.filter(id=>!state.leaderboardCandidateRankCache.has(id));
+      for(let offset=0;offset<missingIds.length;offset+=LEADERBOARD_CANDIDATE_BATCH_SIZE) {
+        if(requestVersion!==state.heroRequestVersion||lookupRegion!==state.leaderboardRegion||state.view!=="leaderboards") break;
+        const batch=missingIds.slice(offset,offset+LEADERBOARD_CANDIDATE_BATCH_SIZE);
+        try {
+          const records=normalizeList(await DeadlockAPI.playerRanks(batch));
+          const returnedRanks=new Map(records.map(rank=>[String(rank.account_id),rank]));
+          for(const id of batch) state.leaderboardCandidateRankCache.set(id,returnedRanks.get(id)||null);
+        } catch(error) {
+          lookupErrors.push(error.message||String(error));
+        }
+      }
+      if(requestVersion===state.heroRequestVersion&&lookupRegion===state.leaderboardRegion&&state.view==="leaderboards") {
+        const ranksById=new Map(candidateIds.map(id=>[id,state.leaderboardCandidateRankCache.get(id)||null]));
+        for(const player of unresolved) resolveRankedLeaderboardCandidate(player,ranksById);
+        state.leaderboardCandidateLookupError=[...new Set(lookupErrors)].join(" ");
+      }
+    } catch(error) {
+      if(requestVersion===state.heroRequestVersion&&lookupRegion===state.leaderboardRegion&&state.view==="leaderboards") {
+        state.leaderboardCandidateLookupError=error.message||String(error);
+        for(const player of unresolved) {
+          const firstCandidate=possibleLeaderboardAccountIds(player)[0];
+          if(!firstCandidate) continue;
+          player.resolved_account_id=firstCandidate;
+          player.candidate_resolution_source="fallback";
+          player.candidate_rank_data_complete=false;
+          player.candidate_profile_resolved=true;
+        }
+      }
+    } finally {
+      state.leaderboardCandidateLookupPending=false;
+      const top=state.leaderboardEntries[0];
+      if(requestVersion===state.heroRequestVersion&&Number(top?.resolved_rank?.rank)>0&&!state.rankNames.size) {
+        try {
+          await loadRankAssets();
+          state.leaderboardRankAssetError="";
+        }
+        catch(error) { state.leaderboardRankAssetError=error.message||String(error); }
+      }
+      if(state.view==="leaderboards") {
+        updateLeaderboardProfileNotes();
+        renderLeaderboardRows();
+      }
+    }
+  }
+
+  function configurePlayerBackButton() {
+    const button=$("#playerBackHome");
+    const returnTo=state.playerReturnView==="leaderboards"?"leaderboards":"home";
+    button.dataset.view=returnTo;
+    button.textContent=returnTo==="leaderboards"?"← BACK TO LEADERBOARD":"← BACK TO OVERVIEW";
+    button.classList.remove("hidden");
   }
 
   async function showLeaderboardCandidates(button) {
@@ -242,27 +370,68 @@
   }
 
   function showPlayerChoices(players) {
+    const requestVersion=++state.playerChoiceRequestVersion;
     const rows = players.map(player => {
       const avatar = /^https:\/\//i.test(player.avatarfull || "") ? `<img class="search-avatar" src="${esc(player.avatarfull)}" alt="" loading="lazy">` : "";
-      return `<button class="player-choice" type="button" data-account-id="${esc(player.account_id)}" data-player-name="${esc(player.personaname)}" data-profile-url="${esc(player.profileurl)}" data-avatar="${esc(player.avatarfull)}">${avatar}<span><b>${esc(player.personaname || "Unknown player")}</b><small>Account ID ${esc(player.account_id)}${player.countrycode ? ` · ${esc(player.countrycode)}` : ""}</small></span><i>${fmt(player.matches_played_last_30d)} recent matches</i></button>`;
+      return `<button class="player-choice" type="button" data-account-id="${esc(player.account_id)}" data-player-name="${esc(player.personaname)}" data-profile-url="${esc(player.profileurl)}" data-avatar="${esc(player.avatarfull)}">${avatar}<span class="player-choice-details"><b>${esc(player.personaname || "Unknown player")}</b><small>Account ID ${esc(player.account_id)}${player.countrycode ? ` · ${esc(player.countrycode)}` : ""}</small><span class="player-choice-rank" data-player-choice-rank="${esc(player.account_id)}">Loading rank…</span></span><i>${fmt(player.matches_played_last_30d)} recent matches</i></button>`;
     }).join("");
     $("#playerResult").innerHTML = players.length
       ? `<div class="player-choice-list"><p class="muted">Select the correct Steam profile:</p>${rows}</div>`
       : '<div class="empty-panel"><div><h3>No players found</h3><p>Try a more specific name or search using a Steam account ID.</p></div></div>';
+    if(players.length) loadPlayerChoiceRanks(players,requestVersion);
+  }
+
+  async function loadPlayerChoiceRanks(players,requestVersion) {
+    const ids=[...new Set(players.map(player=>String(player.account_id)).filter(id=>/^\d{1,10}$/.test(id)&&BigInt(id)<=4294967295n))];
+    if(!ids.length) return;
+    try {
+      const ranks=normalizeList(await DeadlockAPI.playerRanks(ids));
+      if(requestVersion!==state.playerChoiceRequestVersion||!$("#playerResult .player-choice-list")) return;
+      let rankAssetError="";
+      try { await loadRankAssets(); }
+      catch(error) { rankAssetError=error.message||String(error); }
+      const ranksById=new Map(ranks.map(rank=>[String(rank.account_id),rank]));
+      for(const id of ids) {
+        const element=[...document.querySelectorAll(".player-choice-rank")].find(node=>node.dataset.playerChoiceRank===id);
+        if(!element) continue;
+        const rank=ranksById.get(id);
+        if(!rank||rank.rank===undefined||rank.rank===null) {
+          element.textContent="No rank data returned";
+          continue;
+        }
+        const image=rankIcon(rank,"small");
+        element.innerHTML=`${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}<b>${esc(rankName(rank))}</b>`;
+      }
+      if(rankAssetError) {
+        const note=document.createElement("p");
+        note.className="api-note";
+        note.textContent=`Rank names or icons are unavailable: ${rankAssetError}`;
+        $("#playerResult .player-choice-list")?.append(note);
+      }
+    } catch(error) {
+      if(requestVersion!==state.playerChoiceRequestVersion||!$("#playerResult .player-choice-list")) return;
+      for(const element of document.querySelectorAll(".player-choice-rank")) element.textContent="Rank lookup unavailable";
+      const note=document.createElement("p");
+      note.className="api-note";
+      note.textContent=`Could not load candidate ranks: ${error.message||error}`;
+      $("#playerResult .player-choice-list")?.append(note);
+    }
   }
 
   async function resolvePlayer(query) {
     state.matchDetailRequestVersion++;
+    state.playerChoiceRequestVersion++;
     let id;
     try { id = accountIdFromQuery(query); }
     catch(error) { showToast(error.message); return; }
+    if(state.view!=="profile") state.playerReturnView=state.view;
     state.view="profile";
     $("#homeHero").classList.add("hidden");
     $("#overviewStats").classList.add("hidden");
     $("#featureSection").classList.add("hidden");
     $("#dynamicSection").classList.add("hidden");
     $("#playerSection").classList.remove("hidden");
-    $("#playerBackHome").classList.remove("hidden");
+    configurePlayerBackButton();
     document.querySelectorAll(".nav-link").forEach(b=>b.classList.remove("active"));
     $("#playerResult").classList.remove("empty-panel");
     $("#playerResult").innerHTML='<div class="loading">SEARCHING PLAYERS…</div>';
@@ -293,12 +462,15 @@
     if (!/^\d{1,10}$/.test(String(id)) || BigInt(id)>4294967295n) { showToast("Please enter a valid Steam account ID."); return; }
     state.matchDetailRequestVersion++;
     state.heroRequestVersion++;
+    state.playerChoiceRequestVersion++;
+    if(state.view!=="profile") state.playerReturnView=state.view;
     state.lastSearch=id; state.view="profile";
     $("#homeHero").classList.add("hidden");
     $("#overviewStats").classList.add("hidden");
     $("#featureSection").classList.add("hidden");
     $("#dynamicSection").classList.add("hidden");
     $("#playerSection").classList.remove("hidden");
+    configurePlayerBackButton();
     document.querySelectorAll(".nav-link").forEach(b=>b.classList.remove("active"));
     $("#playerResult").classList.remove("empty-panel");
     $("#playerResult").innerHTML='<div class="loading">LOADING PLAYER DATA…</div>';
@@ -350,6 +522,57 @@
     }
   }
 
+  function buildPlayerActivity(matches) {
+    const activityByDate=new Map();
+    const today=new Date();
+    today.setHours(0,0,0,0);
+    const now=Date.now();
+    const weekStart=new Date(today);
+    weekStart.setDate(weekStart.getDate()-6);
+    let weekMatches=0;
+    let weekWins=0;
+    let weekLosses=0;
+    for(const match of matches) {
+      const timestamp=Number(match.start_time);
+      if(!Number.isFinite(timestamp)||timestamp<=0) continue;
+      const date=new Date(timestamp*1000);
+      const key=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+      const day=activityByDate.get(key)||{count:0,wins:0,losses:0};
+      day.count++;
+      if(match.player_match_outcome===1) day.wins++;
+      if(match.player_match_outcome===2) day.losses++;
+      activityByDate.set(key,day);
+      if(date>=weekStart&&date.getTime()<=now) {
+        weekMatches++;
+        if(match.player_match_outcome===1) weekWins++;
+        if(match.player_match_outcome===2) weekLosses++;
+      }
+    }
+    const start=new Date(today);
+    start.setDate(start.getDate()-77-start.getDay());
+    const maxCount=Math.max(1,...Array.from(activityByDate.values(),day=>day.count));
+    const cells=[];
+    for(let index=0;index<84;index++) {
+      const date=new Date(start);
+      date.setDate(start.getDate()+index);
+      const key=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+      const day=activityByDate.get(key)||{count:0,wins:0,losses:0};
+      const level=day.count?Math.max(1,Math.ceil(day.count/maxCount*4)):0;
+      const label=date.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"});
+      const future=date>today;
+      const description=future?"":`${day.count} matches · ${day.wins} wins · ${day.losses} losses`;
+      cells.push(`<span class="profile-activity-day level-${future?0:level}${future?" is-future":""}" title="${esc(future?label:`${label}: ${description}`)}" aria-label="${esc(future?`${label}: no data`:`${label}: ${description}`)}"></span>`);
+    }
+    const labels=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(day=>`<span>${day}</span>`).join("");
+    const gamesLabel=`${fmt(weekWins)}W ${fmt(weekLosses)}L · ${fmt(weekMatches)} games`;
+    return `<section class="data-card profile-activity-card" id="profile-activity">
+      <div class="profile-recent-heading"><h3>RECENT ACTIVITY</h3><span>LAST 12 WEEKS</span></div>
+      <div class="profile-activity-chart"><div class="profile-activity-weekdays">${labels}</div><div class="profile-activity-grid" role="img" aria-label="Match activity for the last 12 weeks">${cells.join("")}</div></div>
+      <div class="profile-activity-footer"><span>LESS <i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i> MORE</span><strong>PAST 7 DAYS <b>${gamesLabel}</b></strong></div>
+      <p class="profile-activity-note">Based on match history returned by the API.</p>
+    </section>`;
+  }
+
   function renderPlayer(p, partialErrors=0) {
     state.matchDetailRequestVersion++;
     state.matchDetailTrigger=null;
@@ -367,7 +590,35 @@
     const averageKda=matchCount
       ? ["player_kills","player_deaths","player_assists"].map(key=>(p.matches.reduce((sum,match)=>sum+Number(match[key]||0),0)/matchCount).toFixed(1)).join(" / ")
       : "—";
-    const heroRows = p.heroes.slice(0,8).map(h=>`<tr><td>${esc(first(h.hero_name,h.name,heroName(h.hero_id)))}</td><td>${fmt(first(h.matches_played,h.matches,h.match_count,h.games_played))}</td><td>${fmt(first(h.wins,h.win_count))}</td><td>${h.matches_played ? `${Math.round(Number(h.wins)/Number(h.matches_played)*100)}%` : "—"}</td></tr>`).join("");
+    const heroMatchCount=h=>Number(first(h.matches_played,h.matches,h.match_count,h.games_played))||0;
+    const orderedHeroes=p.heroes.slice().sort((a,b)=>heroMatchCount(b)-heroMatchCount(a));
+    const heroRows=orderedHeroes.slice(0,8).map(h=>{
+      const games=heroMatchCount(h);
+      const heroWins=Number(first(h.wins,h.win_count))||0;
+      return `<tr><td>${esc(first(h.hero_name,h.name,heroName(h.hero_id)))}</td><td>${fmt(games)}</td><td>${fmt(heroWins)}</td><td>${games?`${Math.round(heroWins/games*100)}%`:"—"}</td></tr>`;
+    }).join("");
+    const topHeroCards=orderedHeroes.slice(0,3).map((h,index)=>{
+      const name=first(h.hero_name,h.name,heroName(h.hero_id));
+      const image=safeHeroImage(h.hero_id);
+      const games=heroMatchCount(h);
+      const heroWins=Number(first(h.wins,h.win_count))||0;
+      const heroWinRate=games?Math.round(heroWins/games*100):0;
+      const kills=Number(h.kills)||0;
+      const deaths=Number(h.deaths)||0;
+      const assists=Number(h.assists)||0;
+      const kda=deaths?((kills+assists)/deaths).toFixed(2):"—";
+      return `<article class="profile-top-hero-card"><span class="profile-top-hero-number">${String(index+1).padStart(2,"0")}</span>${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:'<span class="profile-top-hero-placeholder">HERO</span>'}<div><strong>${esc(name)}</strong><small>${fmt(games)} matches · ${kda} KDA</small></div><b>${heroWinRate}%</b></article>`;
+    }).join("");
+    const compactMetric=value=>Number.isFinite(value)?new Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(value):"—";
+    const soulRows=p.matches.filter(match=>match.net_worth!==undefined&&match.net_worth!==null&&Number.isFinite(Number(match.net_worth)));
+    const averageSouls=soulRows.length?soulRows.reduce((sum,match)=>sum+Number(match.net_worth),0)/soulRows.length:NaN;
+    const damageRows=p.heroes.filter(hero=>hero.total_player_damage!==undefined&&hero.total_player_damage!==null&&heroMatchCount(hero)>0);
+    const damageMatches=damageRows.reduce((sum,hero)=>sum+heroMatchCount(hero),0);
+    const averageDamage=damageMatches?damageRows.reduce((sum,hero)=>sum+Number(hero.total_player_damage||0),0)/damageMatches:NaN;
+    const networthRows=p.heroes.filter(hero=>hero.networth_per_min!==undefined&&hero.networth_per_min!==null&&Number.isFinite(Number(hero.networth_per_min))&&heroMatchCount(hero)>0);
+    const networthMatches=networthRows.reduce((sum,hero)=>sum+heroMatchCount(hero),0);
+    const averageNetworthPerMinute=networthMatches?networthRows.reduce((sum,hero)=>sum+Number(hero.networth_per_min)*heroMatchCount(hero),0)/networthMatches:NaN;
+    const activityCard=buildPlayerActivity(p.matches);
     const matchRows = p.matches.slice(0,matchesVisible).map(m=>{
       const won = m.player_match_outcome===1;
       const lost = m.player_match_outcome===2;
@@ -391,23 +642,39 @@
     $("#playerResult").innerHTML=`
       ${partialErrors?`<div class="api-note">${partialErrors} data request(s) could not be loaded. Some sections may be incomplete.</div>`:""}
       <div class="player-profile-layout">
-        <header class="player-profile-header">
+        <header class="player-profile-header" id="profile-overview">
           ${avatar}<div class="player-profile-identity"><div class="profile-id">STEAM ACCOUNT // ${esc(p.id)}</div>${profileName?`<h3>${esc(profileName)}</h3>`:""}${steamUrl?`<a class="steam-profile-link" href="${esc(steamUrl)}" target="_blank" rel="noopener noreferrer">VIEW STEAM PROFILE ↗</a>`:""}</div>
           <div class="profile-region-chip"><span>REGION</span><b>${esc(regionName||"—")}</b></div>
         </header>
         <div class="profile-dashboard-grid">
           <aside class="profile-sidebar">
+            <nav class="profile-section-nav" aria-label="Player profile sections">
+              <span>PLAYER DASHBOARD</span>
+              <button type="button" class="is-active" data-profile-target="profile-overview">OVERVIEW</button>
+              <button type="button" data-profile-target="profile-heroes">HEROES</button>
+              <button type="button" data-profile-target="profile-performance">PERFORMANCE</button>
+              <button type="button" data-profile-target="profile-activity">ACTIVITY</button>
+              <button type="button" data-profile-target="profile-matches">MATCH HISTORY</button>
+            </nav>
             <section class="profile-rank-card"><span class="profile-panel-label">CURRENT RANK</span>${rankImage?`<img class="profile-rank-icon" src="${esc(rankImage)}" alt="" aria-hidden="true">`:""}<strong>${esc(rankLabel)}</strong></section>
-            <div class="data-card profile-hero-card"><h3>HERO PERFORMANCE</h3><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>HERO</th><th>MATCHES</th><th>WINS</th><th>WIN RATE</th></tr></thead><tbody>${heroRows || '<tr><td colspan="4">No hero statistics returned for this player.</td></tr>'}</tbody></table></div></div>
+            <div class="data-card profile-hero-card" id="profile-hero-performance"><h3>HERO PERFORMANCE</h3><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>HERO</th><th>MATCHES</th><th>WINS</th><th>WIN RATE</th></tr></thead><tbody>${heroRows || '<tr><td colspan="4">No hero statistics returned for this player.</td></tr>'}</tbody></table></div></div>
+            ${activityCard}
           </aside>
           <div class="profile-main-column">
-            <section class="profile-summary-card">
+            <section class="data-card profile-top-heroes" id="profile-heroes">
+              <div class="profile-recent-heading"><h3>TOP HEROES</h3><span>${fmt(p.heroes.length)} heroes</span></div>
+              <div class="profile-top-hero-grid">${topHeroCards||'<p class="muted">No hero performance data returned.</p>'}</div>
+            </section>
+            <section class="profile-summary-card" id="profile-performance">
               <div class="profile-winrate"><div class="profile-winrate-ring" style="--win-rate:${winRatePercent}%"><strong>${esc(winRate)}</strong></div><span>WIN RATE</span></div>
               <div class="profile-summary-stat"><span>WINS / LOSSES</span><strong>${fmt(wins)} / ${fmt(losses)}</strong><small>${fmt(wins+losses)} scored matches</small></div>
               <div class="profile-summary-stat"><span>MATCHES</span><strong>${fmt(matchCount)}</strong><small>Returned by the API</small></div>
               <div class="profile-summary-stat"><span>AVG K / D / A</span><strong>${esc(averageKda)}</strong><small>Across returned matches</small></div>
+              <div class="profile-summary-stat"><span>AVG SOULS</span><strong>${esc(compactMetric(averageSouls))}</strong><small>Across matches with net-worth data</small></div>
+              <div class="profile-summary-stat"><span>AVG DAMAGE</span><strong>${esc(compactMetric(averageDamage))}</strong><small>Per hero-stat match</small></div>
+              <div class="profile-summary-stat"><span>NET WORTH / MIN</span><strong>${esc(compactMetric(averageNetworthPerMinute))}</strong><small>Weighted by hero matches</small></div>
             </section>
-            <section class="data-card profile-recent-card">
+            <section class="data-card profile-recent-card" id="profile-matches">
               <div class="profile-recent-heading"><h3>RECENT MATCHES</h3><span>${fmt(matchCount)} matches</span></div>
               <div class="profile-match-list">${matchRows||'<div class="profile-empty-matches">No match history returned.</div>'}</div>
               ${matchesVisible<p.matches.length?'<button class="show-more-matches" type="button" data-show-more-matches>SHOW MORE MATCHES</button>':""}
@@ -585,11 +852,11 @@
     $("#homeHero").classList.toggle("hidden",view!=="home");
     $("#overviewStats").classList.toggle("hidden",view!=="home");
     $("#featureSection").classList.toggle("hidden",view!=="home");
-    $("#playerSection").classList.toggle("hidden",view!=="home" && view!=="profile");
+    $("#playerSection").classList.toggle("hidden",view!=="profile");
     $("#dynamicSection").classList.toggle("hidden",view==="home" || view==="profile");
     $("#playerBackHome").classList.toggle("hidden",view!=="profile");
     $(".main-nav").classList.remove("open");
-    if(view==="home"){ $("#playerSection").classList.remove("hidden"); $("#playerResult").classList.add("empty-panel"); $("#playerResult").innerHTML='<div class="empty-icon">⌕</div><div><h3>Find a player</h3><p>Search a Steam name or ID to load their profile, rank, match history, hero performance and region.</p></div><span class="empty-side">AWAITING INPUT</span>'; window.scrollTo({top:0,behavior:"smooth"}); }
+    if(view==="home") window.scrollTo({top:0,behavior:"smooth"});
     if(view==="heroes") loadHeroes();
     if(view==="builds") loadBuildsPage();
     if(view==="matches") loadActiveMatches({silent:state.activeMatches.length>0});
@@ -761,16 +1028,85 @@
         return `<section class="build-category"><h4>${esc(category.name)}</h4><ul class="build-item-list">${items||"<li>No items listed</li>"}</ul></section>`;
       }).join("");
       const abilityOrder=build.details?.ability_order?.currency_changes||[];
-      const abilityRows=abilityOrder.map(change=>`<li>${esc(state.itemNames.get(String(change.ability_id))||`Ability ${change.ability_id}`)}${change.annotation?` — ${esc(change.annotation)}`:""}</li>`).join("");
-      container.innerHTML=`<div class="data-card hero-build-detail"><h3>${esc(build.name||`Build ${buildId}`)}</h3>${build.description?`<p class="muted">${esc(build.description)}</p>`:""}<p class="api-note">Build ID ${fmt(buildId)} · Build content supplied by the Deadlock API.</p>${itemAssetError?`<p class="api-note">Item names and images unavailable: ${esc(itemAssetError)}</p>`:""}<div class="build-categories">${groups||'<p class="muted">No item categories were included in this saved build.</p>'}</div>${abilityRows?`<h4>ABILITY ORDER</h4><ol>${abilityRows}</ol>`:""}</div>`;
+      const skillHeaders=Array.from({length:abilityOrder.length},(_,index)=>`<span>${index+1}</span>`).join("");
+      const skillGroups=new Map();
+      abilityOrder.forEach((change,index)=>{
+        const id=String(change.ability_id);
+        if(!skillGroups.has(id)) skillGroups.set(id,{abilityId:id,events:[]});
+        skillGroups.get(id).events.push({change,step:index+1});
+      });
+      const skillRows=[...skillGroups.values()].map(group=>{
+        const name=state.itemNames.get(group.abilityId)||`Ability ${group.abilityId}`;
+        const image=safeItemImage(group.abilityId);
+        const eventsByStep=new Map(group.events.map(entry=>[entry.step,entry.change]));
+        const cells=abilityOrder.map((_,index)=>{
+          const change=eventsByStep.get(index+1);
+          if(!change) return '<span class="match-skill-cell"></span>';
+          const unlocked=Number(change.currency_type)===2;
+          const cost=Math.abs(Number(change.delta));
+          const marker=unlocked?"◆":Number.isFinite(cost)?fmt(cost):"↑";
+          const description=unlocked?"unlock":`upgrade · ${Number.isFinite(cost)?`${fmt(cost)} AP`:"AP cost unavailable"}`;
+          const annotation=change.annotation?` · ${change.annotation}`:"";
+          return `<span class="match-skill-cell"><span class="match-skill-marker is-${unlocked?"unlock":"upgrade"}" title="${esc(name)} · ${description}${esc(annotation)}" aria-label="${esc(name)} ${description}${esc(annotation)}">${marker}</span></span>`;
+        }).join("");
+        return `<div class="match-skill-row"><div class="match-skill-ability">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:`<span class="match-item-image-fallback">ABILITY</span>`}<strong>${esc(name)}</strong></div>${cells}</div>`;
+      }).join("");
+      const abilityGraph=abilityOrder.length?`<h4>ABILITY ORDER</h4><p class="muted">This build’s spell leveling path. Hover a marker to see its unlock or upgrade cost.</p><div class="match-skill-order"><div class="match-skill-grid" style="--skill-count:${abilityOrder.length}"><div class="match-skill-header"><strong>SPELL</strong>${skillHeaders}</div>${skillRows}</div></div><div class="match-skill-legend"><span><i class="is-unlock">◆</i> UNLOCK</span><span><i class="is-upgrade">1</i> UPGRADE (AP COST)</span></div>`:"";
+      container.innerHTML=`<div class="data-card hero-build-detail"><h3>${esc(build.name||`Build ${buildId}`)}</h3>${build.description?`<p class="muted">${esc(build.description)}</p>`:""}<p class="api-note">Build ID ${fmt(buildId)} · Build content supplied by the Deadlock API.</p>${itemAssetError?`<p class="api-note">Item names and images unavailable: ${esc(itemAssetError)}</p>`:""}<div class="build-categories">${groups||'<p class="muted">No item categories were included in this saved build.</p>'}</div>${abilityGraph}</div>`;
       container.scrollIntoView({behavior:"smooth",block:"start"});
     } catch(error) { renderError(container,error,"Build details unavailable"); }
+  }
+
+  const LEADERBOARD_PAGE_SIZE = 25;
+  const LEADERBOARD_CANDIDATE_BATCH_SIZE = 50;
+  const leaderboardRegionName = region => region==="NAmerica"?"North America":region==="SAmerica"?"South America":region;
+
+  function renderLeaderboardRows() {
+    const body=$("#leaderboardTbody");
+    if(!body) return;
+    const query=state.leaderboardSearch.trim().toLocaleLowerCase();
+    const filtered=state.leaderboardEntries.filter(player=>{
+      if(!query) return true;
+      const name=String(player.account_name||"").toLocaleLowerCase();
+      const heroes=(Array.isArray(player.top_hero_ids)?player.top_hero_ids:[]).map(heroName).join(" ").toLocaleLowerCase();
+      return name.includes(query)||heroes.includes(query);
+    });
+    const pageCount=Math.max(1,Math.ceil(filtered.length/LEADERBOARD_PAGE_SIZE));
+    state.leaderboardPage=Math.min(Math.max(1,state.leaderboardPage),pageCount);
+    const start=(state.leaderboardPage-1)*LEADERBOARD_PAGE_SIZE;
+    const visible=filtered.slice(start,start+LEADERBOARD_PAGE_SIZE);
+    body.innerHTML=visible.map((player,index)=>{
+      const rank=Number(player.leaderboard_position)||start+index+1;
+      const rankLabel=fmt(rank);
+      const rankClass=rank>=1&&rank<=3?` leaderboard-place-top-${rank}`:"";
+      const heroes=Array.isArray(player.top_hero_ids)&&player.top_hero_ids.length
+        ?player.top_hero_ids.slice(0,3).map(id=>{
+          const name=heroName(id);
+          const image=safeHeroImage(id);
+          return `<span class="leaderboard-hero" title="${esc(name)}">${image?`<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:""}<span>${esc(name)}</span></span>`;
+        }).join("")
+        :'<span class="muted">No hero data</span>';
+      return `<tr${rank===1?' class="leaderboard-top-row"':""}><td><span class="leaderboard-place${rankClass}">${rankLabel}</span></td><td>${leaderboardPlayerCell(player,true)}</td><td><div class="leaderboard-heroes">${heroes}</div></td></tr>`;
+    }).join("")||'<tr><td colspan="3" class="leaderboard-empty">No players match this search.</td></tr>';
+    $("#leaderboardResultCount").textContent=query
+      ?`${fmt(filtered.length)} matching players`
+      :`${fmt(state.leaderboardEntries.length)} players`;
+    $("#leaderboardPageStatus").textContent=`PAGE ${state.leaderboardPage} OF ${pageCount}`;
+    $("#leaderboardPrevious").disabled=state.leaderboardPage<=1;
+    $("#leaderboardNext").disabled=state.leaderboardPage>=pageCount;
+    $("#leaderboardNoResults")?.classList.toggle("hidden",filtered.length>0);
+    updateLeaderboardProfileNotes();
+    void resolveVisibleLeaderboardCandidates(visible);
   }
 
   async function loadLeaderboard(region=state.leaderboardRegion||"Europe") {
     const regions=["Europe","Asia","NAmerica","SAmerica","Oceania"];
     if(!regions.includes(region)) region="Europe";
     state.leaderboardRegion=region;
+    state.leaderboardSearch="";
+    state.leaderboardPage=1;
+    state.leaderboardCandidateLookupError="";
+    state.leaderboardRankAssetError="";
     const requestVersion=++state.heroRequestVersion;
     $("#dynamicEyebrow").textContent="THE LADDER"; $("#dynamicTitle").innerHTML='PLAYER <span>LEADERBOARDS</span>';
     $("#dynamicContent").innerHTML='<div class="loading">LOADING LEADERBOARD…</div>';
@@ -781,12 +1117,38 @@
       catch(error) { heroAssetError=error.message||String(error); }
       if(requestVersion!==state.heroRequestVersion||state.view!=="leaderboards") return;
       const rows=Array.isArray(data?.entries)?data.entries:normalizeList(data);
-      const body=rows.slice(0,50).map((player,index)=>{
-        const heroes=Array.isArray(player.top_hero_ids)&&player.top_hero_ids.length?player.top_hero_ids.map(heroName).join(", "):"—";
-        return `<tr><td>${fmt(first(player.rank,index+1))}</td><td>${leaderboardPlayerCell(player)}</td><td>${esc(heroes)}</td></tr>`;
-      }).join("");
+      state.leaderboardEntries=rows
+        .map((player,index)=>({player,index}))
+        .sort((a,b)=>{
+          const rankA=Number(a.player.rank),rankB=Number(b.player.rank);
+          const validA=Number.isFinite(rankA)&&rankA>0,validB=Number.isFinite(rankB)&&rankB>0;
+          if(!validA&&!validB) return a.index-b.index;
+          if(!validA) return 1;
+          if(!validB) return -1;
+          return rankA-rankB||a.index-b.index;
+        })
+        .map(({player},index)=>({...player,leaderboard_position:index+1}));
+      state.leaderboardHeroAssetError=heroAssetError;
+      const topEntry=state.leaderboardEntries[0];
+      const topName=topEntry?.account_name||"No ranked players returned";
       const options=regions.map(option=>`<option value="${option}" ${region===option?"selected":""}>${option==="NAmerica"?"North America":option==="SAmerica"?"South America":option}</option>`).join("");
-      $("#dynamicContent").innerHTML=`<div class="toolbar leaderboard-toolbar"><label for="leaderboardRegion">REGION</label><select id="leaderboardRegion">${options}</select><span class="leaderboard-region-label">${esc(region==="NAmerica"?"NORTH AMERICA":region==="SAmerica"?"SOUTH AMERICA":region.toUpperCase())}</span></div><div class="data-card"><h3>TOP PLAYERS · ${esc(region==="NAmerica"?"NORTH AMERICA":region==="SAmerica"?"SOUTH AMERICA":region.toUpperCase())}</h3><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>#</th><th>PLAYER</th><th>TOP HEROES</th></tr></thead><tbody>${body||'<tr><td colspan="3">No leaderboard records returned for this region.</td></tr>'}</tbody></table></div><div class="api-note">${heroAssetError?`Hero names unavailable: ${esc(heroAssetError)}. `:""}Leaderboard names can map to multiple possible Steam profiles. Click a name to inspect candidates; they are not necessarily alternate accounts for one player.</div></div>`;
+      $("#dynamicContent").innerHTML=`
+        <div class="leaderboard-summary">
+          <div><span class="leaderboard-kicker">REGIONAL RANKINGS</span><h3>${esc(leaderboardRegionName(region))}</h3><p>Leaderboard positions and top heroes from the Deadlock API.</p></div>
+          <div class="leaderboard-summary-stat"><strong id="leaderboardResultCount">—</strong><span>PLAYERS RETURNED</span></div>
+        </div>
+        <div class="leaderboard-card">
+          <div class="leaderboard-top-entry"><span>TOP API ENTRY · #1</span><strong>${esc(topName)}</strong><p id="leaderboardTopEntryNote">Selecting one profile using the latest available rank data…</p></div>
+          <div class="leaderboard-controls">
+            <label class="leaderboard-region-control" for="leaderboardRegion"><span>REGION</span><select id="leaderboardRegion">${options}</select></label>
+            <label class="leaderboard-search-control" for="leaderboardSearch"><span>FIND A PLAYER OR HERO</span><input id="leaderboardSearch" type="search" placeholder="Search leaderboard…" autocomplete="off"></label>
+            <span class="leaderboard-live-label"><i></i> API LEADERBOARD</span>
+          </div>
+          <div class="leaderboard-table-wrap"><table class="data-table leaderboard-table"><thead><tr><th>#</th><th>PLAYER</th><th>TOP HEROES</th></tr></thead><tbody id="leaderboardTbody"></tbody></table></div>
+          <div class="leaderboard-pagination"><span id="leaderboardPageStatus">PAGE 1 OF 1</span><div><button type="button" id="leaderboardPrevious" aria-label="Previous leaderboard page">← PREVIOUS</button><button type="button" id="leaderboardNext" aria-label="Next leaderboard page">NEXT  </button></div></div>
+          <p class="api-note leaderboard-note">${heroAssetError?`Hero images unavailable: ${esc(heroAssetError)}. `:""}<span id="leaderboardCandidateNote">Resolving profile matches… </span>Places are numbered by leaderboard order so each player has a unique position. The API does not provide LP or match win rate for these rows.</p>
+        </div>`;
+      renderLeaderboardRows();
       setApiStatus("API CONNECTED",true);
     } catch(e) {
       if(requestVersion===state.heroRequestVersion&&state.view==="leaderboards") renderError($("#dynamicContent"),e,"Leaderboard unavailable");
@@ -1076,6 +1438,15 @@
 
   $("#searchForm").addEventListener("submit",e=>{e.preventDefault();const query=$("#playerSearch").value.trim();if(query)resolvePlayer(query);});
   $("#playerResult").addEventListener("click",e=>{
+    const profileSection=e.target.closest("[data-profile-target]");
+    if(profileSection) {
+      const target=document.getElementById(profileSection.dataset.profileTarget);
+      if(target&&$("#playerResult").contains(target)) {
+        document.querySelectorAll(".profile-section-nav [data-profile-target]").forEach(button=>button.classList.toggle("is-active",button===profileSection));
+        target.scrollIntoView({behavior:"smooth",block:"start"});
+      }
+      return;
+    }
     const closeDetails=e.target.closest("[data-close-match-detail]");
     if(closeDetails) {
       const dropdown=closeDetails.closest("[data-match-detail-slot]");
@@ -1128,6 +1499,16 @@
     }
   });
   $("#dynamicContent").addEventListener("click",async e=>{
+    if(e.target.closest("#leaderboardPrevious")&&state.leaderboardPage>1) {
+      state.leaderboardPage--;
+      renderLeaderboardRows();
+      return;
+    }
+    if(e.target.closest("#leaderboardNext")) {
+      state.leaderboardPage++;
+      renderLeaderboardRows();
+      return;
+    }
     const activeMode=e.target.closest("[data-active-mode]");
     if(activeMode) {
       state.activeMatchFilters.mode=activeMode.dataset.activeMode;
@@ -1185,6 +1566,12 @@
     state.activeMatchFilters[filter.dataset.activeMatchFilter]=filter.value;
     state.activeMatchFilters.visible=ACTIVE_MATCHES_PER_PAGE;
     renderActiveMatches();
+  });
+  $("#dynamicContent").addEventListener("input",e=>{
+    if(!e.target.closest("#leaderboardSearch")) return;
+    state.leaderboardSearch=e.target.value;
+    state.leaderboardPage=1;
+    renderLeaderboardRows();
   });
   document.addEventListener("click",async e=>{
     if(e.target.closest("[data-close-watch-dialog]")) {

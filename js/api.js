@@ -39,6 +39,7 @@ window.DeadlockAPI = (() => {
     matchMetadata: id => request(`/v1/matches/${encoded(id)}/metadata`),
     activeMatches: () => request("/v1/matches/active"),
     playerRank: id => request(`/v1/players/${encoded(id)}/rank`),
+    playerRanks: ids => request(`/v1/players/rank?${ids.map(id => `account_ids=${encoded(id)}`).join("&")}`),
     playerRegion: id => request(`/v1/players/${encoded(id)}/region`),
     rankAssets: () => request("/v1/assets/ranks"),
     heroStats: id => request(`/v1/players/hero-stats?account_ids=${encoded(id)}`),

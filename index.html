@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e13">
-  <title>Deadlock Profile — Player Stats & Match History</title>
-  <meta name="description" content="Explore Deadlock player profiles, match history, hero statistics and competitive rankings.">
+  <title>Deadlock Profile — Player Stats, Match History & Builds</title>
+  <meta name="description" content="Deadlock player stats, match history, live matches, rankings and hero builds. Search players by Steam name or ID.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,6 +14,7 @@
 </head>
 <body>
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <div class="snowfall" aria-hidden="true"></div>
   <header class="topbar">
     <a class="brand" href="#" data-view="home" aria-label="Deadlock Profile home">
       <span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span>
@@ -33,13 +34,13 @@
   <main>
     <section class="hero-section" id="homeHero">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="eyebrow-line"></span> THE DEADLOCK TRACKER</div>
-        <h1>KNOW YOUR<br><span>GAME.</span></h1>
-        <p>Player profiles, match history, hero performance and competitive stats. All in one place.</p>
+        <div class="eyebrow">Check Detailed Deadlock Stats and Leaderboards </div>
+        <h1>DEADLOCK<br><span> STATS TRACKER.</span></h1>
+        <p>Deadlock stats, match history, live matches and rankings. Search a player to explore their heroes, performance, recent games and rank.</p>
         <form class="search-form" id="searchForm">
           <span class="search-icon">⌕</span>
           <input id="playerSearch" autocomplete="off" placeholder="Search a player name, Steam ID, or profile URL…" aria-label="Player name, Steam account ID, or Steam profile URL">
-          <button type="submit">SEARCH <span>→</span></button>
+          <button type="submit">SEARCH <span> </span></button>
         </form>
         <div class="search-hint">Search by Steam name, 32-bit account ID, SteamID64, or Steam profile URL.</div>
         <div class="quick-links"><span>EXPLORE</span><button data-view="matches">Live matches</button><i></i><button data-view="builds">Top builds</button><i></i><button data-view="leaderboards">Top players</button><i></i><button data-view="heroes">Hero stats</button><i></i><button data-view="statistics">Rank distribution</button></div>
@@ -61,12 +62,9 @@
       <div class="strip-note"><span class="mini-spark">✳</span><span>Built for the<br><b>Deadlock community.</b></span></div>
     </section>
 
-    <section class="content-section" id="playerSection">
+    <section class="content-section hidden" id="playerSection">
       <div class="section-heading"><div><div class="eyebrow">PLAYER LOOKUP</div><h2>PLAYER <span>PROFILE</span></h2></div><span class="section-index">01 / SEARCH</span><button class="back-home hidden" id="playerBackHome" data-view="home">← BACK TO OVERVIEW</button></div>
-      <div id="playerResult" class="empty-panel">
-        <div class="empty-icon">⌕</div><div><h3>Find a player</h3><p>Search a Steam name or ID to load their profile, rank, match history, hero performance and region.</p></div>
-        <span class="empty-side">AWAITING INPUT</span>
-      </div>
+      <div id="playerResult"></div>
     </section>
 
     <section class="content-section" id="featureSection">
