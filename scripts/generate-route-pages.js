@@ -82,6 +82,8 @@ for (const page of pages) {
     url
   })}</script>\n</head>`, page.directory);
   html = replaceOnce(html, '<section class="hero-section" id="homeHero">', '<section class="hero-section hidden" id="homeHero">', page.directory);
+  html = replaceOnce(html, 'class="nav-link active" aria-current="page" href="/" data-view="home"', 'class="nav-link" href="/" data-view="home"', page.directory);
+  html = replaceOnce(html, new RegExp(`class="nav-link" href="[^"]*" data-view="${page.view}"`), match => match.replace("class=\"nav-link\"", 'class="nav-link active" aria-current="page"'), page.directory);
   html = replaceOnce(html, '<section class="stats-strip" id="overviewStats">', '<section class="stats-strip hidden" id="overviewStats">', page.directory);
   html = replaceOnce(html, '<section class="content-section" id="featureSection">', '<section class="content-section hidden" id="featureSection">', page.directory);
   html = replaceOnce(html, '<section class="content-section hidden" id="dynamicSection">', '<section class="content-section" id="dynamicSection">', page.directory);

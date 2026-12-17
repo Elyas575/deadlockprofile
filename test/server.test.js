@@ -196,3 +196,36 @@ test("serves SEO route folders and the sitemap", async t => {
   assert.match(await sitemap.text(), /https:\/\/deadlockprofile\.com\/Leaderboards/);
   assert.equal((await fetch(`${base}/robots.txt`)).status, 200);
 });
+
+test("centers the main navigation and highlights the current route on every page", async t => {
+  const base = await startProxy(t, (_request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    response.end("{}");
+  });
+
+  const home = await (await fetch(`${base}/`)).text();
+  assert.match(home, /<nav class="main-nav" id="mainNav" aria-label="Main navigation">/);
+  assert.match(home, /<a class="nav-link active" aria-current="page" href="\/" data-view="home">Overview<\/a>/);
+  assert.match(home, /id="mobileMenu"[^>]*aria-expanded="false" aria-controls="mainNav"/);
+
+  const css = await (await fetch(`${base}/css/style.css`)).text();
+  assert.match(css, /\.main-nav\{[^}]*flex:1;justify-content:center/);
+  assert.match(css, /\.nav-link\{[^}]*display:inline-flex;align-items:center/);
+  assert.match(css, /@media\(min-width:651px\) and \(max-width:1100px\)\{\.topbar\{justify-content:space-between/);
+
+  const routes = [
+    ["Heroes", "heroes", "Heroes"],
+    ["Top-Builds", "builds", "Top Builds"],
+    ["Live-Matches", "matches", "Live Matches"],
+    ["Statistics", "statistics", "Statistics"],
+    ["Leaderboards", "leaderboards", "Leaderboards"]
+  ];
+
+  for (const [route, view, label] of routes) {
+    const html = await (await fetch(`${base}/${route}`)).text();
+    assert.match(html, /<nav class="main-nav" id="mainNav" aria-label="Main navigation">/);
+    assert.match(html, new RegExp(`<a class="nav-link active" aria-current="page" href="[^"]*" data-view="${view}">${label}<\\/a>`));
+    assert.doesNotMatch(html, /<a class="nav-link active"[^>]*data-view="home">/);
+    assert.equal(html.match(/nav-link active/g).length, 1);
+  }
+});

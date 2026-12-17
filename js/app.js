@@ -947,7 +947,7 @@
     state.view=view;
     state.heroRequestVersion++;
     updatePageMetadata(view);
-    document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
+    document.querySelectorAll(".nav-link").forEach(b=>{b.classList.toggle("active",b.dataset.view===view);b.toggleAttribute("aria-current",b.dataset.view===view);});
     $("#homeHero").classList.toggle("hidden",view!=="home");
     $("#overviewStats").classList.toggle("hidden",view!=="home");
     $("#featureSection").classList.toggle("hidden",view!=="home");
@@ -955,6 +955,7 @@
     $("#dynamicSection").classList.toggle("hidden",view==="home" || view==="profile");
     $("#playerBackHome").classList.toggle("hidden",view!=="profile");
     $(".main-nav").classList.remove("open");
+    $("#mobileMenu").setAttribute("aria-expanded","false");
     if(view==="home") window.scrollTo({top:0,behavior:"smooth"});
     if(view==="heroes") loadHeroes();
     if(view==="builds") loadBuildsPage();
@@ -1698,7 +1699,7 @@
     navigateToView(button.dataset.view);
   }));
   window.addEventListener("popstate",()=>setView(viewFromPath(window.location.pathname)));
-  $("#mobileMenu").addEventListener("click",()=>$(".main-nav").classList.toggle("open"));
+  $("#mobileMenu").addEventListener("click",()=>{const open=$(".main-nav").classList.toggle("open");$("#mobileMenu").setAttribute("aria-expanded",String(open));});
   // API connectivity is tested on demand to avoid blocking the initial render.
   setApiStatus("READY",false);
   setView(viewFromPath(window.location.pathname));

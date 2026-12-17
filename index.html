@@ -27,15 +27,15 @@
     <a class="brand" href="/" data-view="home" aria-label="Deadlock Profile home">
       <span class="brand-mark">D</span><span>DEADLOCK<span class="brand-muted">PROFILE</span></span>
     </a>
-    <nav class="main-nav" aria-label="Main navigation">
-      <a class="nav-link active" href="/" data-view="home">Overview</a>
+    <nav class="main-nav" id="mainNav" aria-label="Main navigation">
+      <a class="nav-link active" aria-current="page" href="/" data-view="home">Overview</a>
       <a class="nav-link" href="/Heroes" data-view="heroes">Heroes</a>
       <a class="nav-link" href="/Top-Builds" data-view="builds">Top Builds</a>
       <a class="nav-link" href="/Live-Matches" data-view="matches">Live Matches</a>
       <a class="nav-link" href="/Leaderboards" data-view="leaderboards">Leaderboards</a>
       <a class="nav-link" href="/Statistics" data-view="statistics">Statistics</a>
     </nav>
-    <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
+    <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mainNav">☰</button>
   </header>
 
   <main>
